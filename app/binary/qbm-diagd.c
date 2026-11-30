@@ -45,6 +45,8 @@
  *       cell's configured CSI-RS ports ("csi_ports")
  *   0xB800 5GSM and 0xB0E2 ESM (plain, downlink): the data session's APN,
  *       5QI/QCI and AMBR (nas_session.c; "session_5g", "session_eps")
+ *   LTE 0xB0C0 RRC OTA: SIB1's q-RxLevMin, q-QualMin, p-Max and TDD
+ *       configuration per cell ("qrxlevmin", "qqualmin", "pmax", "tdd_cfg")
  * NR SINR, per carrier: "sinr" is SS-SINR (B8D8/B8DD SSB records, best RX
  * chain; matches the UE's own MeasurementReports), "csinr" is CSI-SINR
  * (TRS records, best RX chain), "bsinr" the strongest SSB beam's SNR (B96A,
@@ -79,7 +81,7 @@
 #include "nas_session.h"   /* the data session's APN, QoS class and AMBR */
 #include "efs_lock.h"      /* the LTE EARFCN-only lock (EFS items) */
 
-#define HELPER_VERSION "1.22.38"
+#define HELPER_VERSION "1.22.39"
 #define SOCKET_NAME "qbm_diagd"
 #define WATCHDOG_MS 15000             /* app polls every ~1 s; tolerates stalls */
 #define DIAG_PROC_MSM 0
@@ -103,8 +105,9 @@ static uint16_t CODES[] = { 0xB173, 0xB126, 0xB139, 0xB184, 0xB193, 0xB168, 0xB1
                             0xB883, 0xB887, 0xB97F, 0xB8D8, 0xB8A7, 0xB825, 0xB823, 0xB88A, 0xB884, /* NR */
                             0xB8DD, 0xB96A,                             /* NR, X65 */
                             0xB821,                                     /* NR RRC */
-                            0xB800, 0xB0E2 };                           /* 5GSM, ESM (downlink) */
-#define NCODES 23
+                            0xB800, 0xB0E2,                             /* 5GSM, ESM (downlink) */
+                            0xB0C0 };                                   /* LTE RRC (SIB1) */
+#define NCODES 24
 
 /* ── Per-carrier window (reset on every "stats") ─────────────────────────── */
 
@@ -1728,6 +1731,147 @@ static void b8a7(const uint8_t *payload, int size) {
     }
 }
 
+/* ── LTE SIB1 (0xB0C0 LTE RRC OTA) ───────────────────────────────────────
+ * The serving card's second page: cell selection (q-RxLevMin, q-QualMin-r9),
+ * p-Max and the TDD configuration, per cell (EARFCN, PCI). The record header
+ * by version (see lte_rrc_frame; v27 X65 and v30 X75/X85 checked against
+ * logs), then the message, which ends the record. Decoded by hand (36.331
+ * UPER), up to the Rel-9 extension holding q-QualMin. */
+struct lte_sib1 {
+    uint32_t earfcn;
+    int pci, q_rxlevmin, q_qualmin, p_max, tdd_sa, tdd_ssp;
+    int has_q_qualmin, has_p_max, has_tdd;
+    long at_ms;
+};
+#define LTE_SIB1S 8
+static struct lte_sib1 lte_sib1s[SIMS][LTE_SIB1S];
+
+struct bits { const uint8_t *d; int n, p, err; };
+static int bits_get(struct bits *b, int k) {
+    int v = 0;
+    while (k-- > 0) {
+        if (b->p >= b->n) { b->err = 1; return 0; }
+        v = v << 1 | ((b->d[b->p >> 3] >> (7 - (b->p & 7))) & 1);
+        b->p++;
+    }
+    return v;
+}
+static void bits_skip(struct bits *b, int k) {
+    if (k > b->n - b->p) { b->err = 1; b->p = b->n; } else b->p += k;
+}
+
+static int lte_sib1_decode(const uint8_t *d, int len, struct lte_sib1 *s) {
+    struct bits b = { d, len * 8, 0, 0 };
+    if (bits_get(&b, 2) != 1) return 0;              /* c1, systemInformationBlockType1 */
+    int o_pmax = bits_get(&b, 1), o_tdd = bits_get(&b, 1), o_ext = bits_get(&b, 1);
+    int o_csg = bits_get(&b, 1);                     /* cellAccessRelatedInfo */
+    int plmns = bits_get(&b, 3) + 1;
+    for (int i = 0; i < plmns && !b.err; i++) {
+        if (bits_get(&b, 1)) bits_skip(&b, 12);      /* MCC */
+        bits_skip(&b, 4 * (bits_get(&b, 1) + 2));    /* MNC */
+        bits_skip(&b, 1);                            /* cellReservedForOperatorUse */
+    }
+    bits_skip(&b, 16 + 28 + 3);                      /* TAC, cell identity, barred, intra-freq, CSG indication */
+    if (o_csg) bits_skip(&b, 27);
+    int o_offset = bits_get(&b, 1);                  /* cellSelectionInfo */
+    s->q_rxlevmin = 2 * (bits_get(&b, 6) - 70);
+    if (o_offset) bits_skip(&b, 3);
+    s->has_p_max = o_pmax;
+    if (o_pmax) s->p_max = bits_get(&b, 6) - 30;
+    bits_skip(&b, 6);                                /* freqBandIndicator */
+    int sis = bits_get(&b, 5) + 1;                   /* schedulingInfoList */
+    for (int i = 0; i < sis && !b.err; i++) {
+        bits_skip(&b, 3);
+        int types = bits_get(&b, 5);
+        for (int j = 0; j < types && !b.err; j++) {
+            if (!bits_get(&b, 1)) bits_skip(&b, 4);  /* SIB-Type, root value */
+            else if (bits_get(&b, 1)) return 0;      /* extension value >= 64: not in use */
+            else bits_skip(&b, 6);
+        }
+    }
+    s->has_tdd = o_tdd;
+    if (o_tdd) {
+        s->tdd_sa = bits_get(&b, 3);
+        s->tdd_ssp = bits_get(&b, 4);
+    }
+    bits_skip(&b, 3 + 5);                            /* si-WindowLength, systemInfoValueTag */
+    if (b.err || (o_tdd && (s->tdd_sa > 6 || s->tdd_ssp > 8))) return 0;
+    s->has_q_qualmin = 0;
+    if (o_ext) {                                     /* SIB1-v890-IEs */
+        int o_late = bits_get(&b, 1), o_v920 = bits_get(&b, 1);
+        if (o_late) {
+            int n = bits_get(&b, 8);
+            if (n & 0x80) n = (n & 0x3F) << 8 | bits_get(&b, 8);
+            bits_skip(&b, 8 * n);
+        }
+        if (o_v920) {                                /* SIB1-v920-IEs */
+            bits_skip(&b, 1);                        /* ims-EmergencySupport-r9 present */
+            int o_sel = bits_get(&b, 1);
+            bits_skip(&b, 1);
+            if (o_sel) {
+                bits_skip(&b, 1);
+                int q = bits_get(&b, 5) - 34;
+                if (!b.err) { s->q_qualmin = q; s->has_q_qualmin = 1; }
+            }
+        }
+    }
+    return 1;
+}
+
+/* B0C0's header by version: [version][RRC release major, minor][radio
+ * bearer] ([2 more bytes] from v26), u16 PCI, EARFCN (u16 before v8, u32
+ * from v8), u16 SFN, channel type, u32 SIB mask (from v5), u16 message length
+ * ([3 more bytes] from v30), the message. Returns the message offset, or -1
+ * when the record doesn't match its version's layout. The channel types are
+ * numbered per version; *bcch_dl_sch is BCCH-DL-SCH's number (SIB1 and SIs). */
+static int lte_rrc_frame(const uint8_t *p, int n, int *pci, uint32_t *earfcn, int *channel, int *bcch_dl_sch, int *len) {
+    if (n < 1) return -1;
+    int v = p[0], at = v >= 26 ? 2 : 0, start;
+    if (v < 1) return -1;
+    if (v < 8) {
+        start = v >= 5 ? 17 : 13;
+        if (n < start) return -1;
+        *pci = le16(p + 4);
+        *earfcn = le16(p + 6);
+        *channel = p[10];
+    } else {
+        start = 19 + at + (v >= 30 ? 3 : 0);
+        if (n < start) return -1;
+        *pci = le16(p + 4 + at);
+        *earfcn = le32(p + 6 + at);
+        *channel = p[12 + at];
+    }
+    *len = le16(p + (v < 8 ? start - 2 : 17 + at));
+    *bcch_dl_sch = v <= 8 || v == 13 || v == 22 ? 2 : v <= 12 ? 9 : 3;
+    return start + *len == n ? start : -1;
+}
+
+static void b0c0(const uint8_t *p, int n) {
+    int pci, channel, bcch, len;
+    uint32_t earfcn;
+    int start = lte_rrc_frame(p, n, &pci, &earfcn, &channel, &bcch, &len);
+    if (start < 0 || channel != bcch || len < 4) return;
+    struct lte_sib1 s = { 0 };
+    if (!lte_sib1_decode(p + start, len, &s)) return;
+    s.pci = pci;
+    s.earfcn = earfcn;
+    s.at_ms = now_ms();
+    struct lte_sib1 *t = lte_sib1s[sim], *slot = &t[0];
+    for (int i = 0; i < LTE_SIB1S; i++) {
+        if (t[i].at_ms && t[i].earfcn == s.earfcn && t[i].pci == s.pci) { slot = &t[i]; break; }
+        if (t[i].at_ms < slot->at_ms) slot = &t[i];
+    }
+    *slot = s;
+}
+
+static const struct lte_sib1 *lte_sib1_for(uint32_t earfcn, int pci) {
+    for (int i = 0; i < LTE_SIB1S; i++) {
+        const struct lte_sib1 *s = &lte_sib1s[sim][i];
+        if (s->at_ms && s->earfcn == earfcn && s->pci == pci) return s;
+    }
+    return NULL;
+}
+
 /* DCI log: [u16 len][u16 code][u64 timestamp][payload]. With the extended
  * header: [0x98][1][2 reserved][u32 subscription][i32 -1][log] (seen on
  * SM8550 with two SIMs; every log carries it). */
@@ -1778,6 +1922,7 @@ static void on_log_from(int src, unsigned char *ptr, int len) {
     else if (code == 0xB821) rrc_csi_b821(pl, pn);
     else if (code == 0xB800) nas_session_b800(sim, pl, pn);
     else if (code == 0xB0E2) nas_session_b0e2(sim, pl, pn);
+    else if (code == 0xB0C0) b0c0(pl, pn);
     pthread_mutex_unlock(&lock);
 }
 static void on_log(unsigned char *ptr, int len) { on_log_from(0, ptr, len); }
@@ -1960,6 +2105,14 @@ static int write_stats(char *out, size_t cap, int for_sim) {
             put_chains(out, cap, &o, "rsrp_rx", lte_chain_held[i][0], s->rsrp_rx_sum, s->n_rsrp_rx, ch, pci, now);
             put_chains(out, cap, &o, "rsrq_rx", lte_chain_held[i][1], s->rsrq_rx_sum, s->n_rsrq_rx, ch, pci, now);
             put_chains(out, cap, &o, "sinr_rx", lte_chain_held[i][2], s->sinr_rx_sum, s->n_sinr_rx, ch, pci, now);
+            /* The cell's SIB1 (the serving card's second page). */
+            const struct lte_sib1 *sib1 = pci >= 0 ? lte_sib1_for(ch, pci) : NULL;
+            if (sib1) {
+                PUT(",\"qrxlevmin\":%d", sib1->q_rxlevmin);
+                if (sib1->has_q_qualmin) PUT(",\"qqualmin\":%d", sib1->q_qualmin);
+                if (sib1->has_p_max) PUT(",\"pmax\":%d", sib1->p_max);
+                if (sib1->has_tdd) PUT(",\"tdd_cfg\":[%d,%d]", sib1->tdd_sa, sib1->tdd_ssp);
+            }
         }
         PUT(",\"tb\":%ld,\"mbps\":%.3f,\"mbps_sched\":%.3f",
             s->tb, s->bytes_pass * 8.0 / (ms * 1000.0), s->bytes_all * 8.0 / (ms * 1000.0));

@@ -357,7 +357,40 @@ class SnapshotBuilder(
         }
         val metrics = lteSignalMetrics(earfcn, pci)
         if (fields.isEmpty() && metrics.all { it.value == null }) return null
-        return CellCard(if (mode == ServiceMode.NR_NSA) "LTE MCG" else "LTE primary cell", Rat.LTE, fields, metrics)
+        // Second page (through DIAG): the SIB1 row, "–" for a value SIB1 left
+        // out so the row keeps its shape, the TDD row (none for FDD), then the
+        // EPS data session (LTE and NSA both use the EPC).
+        val more = buildList {
+            if (d?.qRxLevMin != null) {
+                add(Field("Q-RxLevMin", "${d.qRxLevMin} dBm"))
+                add(Field("Q-QualMin", d.qQualMin?.let { "$it dB" } ?: "–"))
+                add(Field("P-Max", d.pMax?.let { "$it dBm" } ?: "–"))
+            }
+            d?.tdd?.let {
+                add(Field("TDD period", tddPeriod(it.periodUs)))
+                // The configuration numbers first: "2(3/1)", "7(10/2)".
+                add(Field("TDD subframes", "${it.config}(${it.dlSubframes}/${it.ulSubframes})"))
+                add(Field("TDD special", "${it.special}(${it.dlSymbols}/${it.ulSymbols})"))
+            }
+            addAll(sessionFields(sa = false))
+        }
+        return CellCard(if (mode == ServiceMode.NR_NSA) "LTE MCG" else "LTE primary cell", Rat.LTE, fields, metrics, more = more)
+    }
+
+    /**
+     * The data session (NAS): set up over 5GS in SA, over EPS in LTE and NSA;
+     * the other when that one wasn't seen (a session moved between them; the
+     * standardized QCI and 5QI values match, so SA still says 5QI).
+     */
+    private fun sessionFields(sa: Boolean): List<Field> {
+        val s5g = diag?.session5g
+        val eps = diag?.sessionEps
+        val session = (if (sa) s5g ?: eps else eps ?: s5g) ?: return emptyList()
+        return listOf(
+            Field("APN", session.apn ?: "–"),
+            Field(if (sa) "5QI" else "QCI", session.qosClass?.toString() ?: "–"),
+            Field("AMBR", ambr(session))
+        )
     }
 
     /**
@@ -417,16 +450,19 @@ class SnapshotBuilder(
             } else {
                 put("Band", bandLabel)
                 put("NARFCN", ch?.toString())
-                put("Frequency", frequency)
+                // QMI has no SCG bandwidth; DIAG does (B825/B887), so with DIAG
+                // on the first row is always Band, NARFCN, Bandwidth.
+                val bw = nrBandwidth(d, band?.bandwidthMhz)
+                if (diag != null) put("Bandwidth", bw) else bw?.let { add(Field("Bandwidth", it)) }
                 put("PCI", pci?.toString())
                 // With DIAG on, the SCG's Timing Advance (the same NR random-access
                 // TA as in SA) takes SCS's place; QMI has no TA, so it keeps SCS.
                 if (diag != null) put("TA", diag.nrTimingAdvance?.toString())
                 else put("SCS", (s?.nrScsKhz ?: d?.scsKhz)?.let { "$it kHz" })
-                // QMI has no SCG bandwidth; DIAG does (B825/B887), so with DIAG
-                // on the second row is always PCI, TA, Bandwidth.
-                val bw = nrBandwidth(d, band?.bandwidthMhz)
-                if (diag != null) put("Bandwidth", bw) else bw?.let { add(Field("Bandwidth", it)) }
+                put("SSB frequency", frequency)
+                // The SCG card has no second page: its TDD row is the third
+                // row here (none for FDD or before RRC gave the pattern).
+                d?.tdd?.let { addAll(tddFields(it)) }
             }
         }
         val metrics = listOf(
@@ -444,25 +480,18 @@ class SnapshotBuilder(
                 add(Field("Q-QualMin", sib1.qQualMin?.let { "$it dB" } ?: "–"))
                 add(Field("SSB power", sib1.ssbPower?.let { "$it dBm" } ?: "–"))
             }
-            d?.tdd?.let {
-                add(Field("TDD period", tddPeriod(it.periodUs)))
-                add(Field("TDD slots", "${it.dlSlots}/${it.ulSlots}"))
-                add(Field("TDD symbols", "${it.dlSymbols}/${it.ulSymbols}"))
-            }
-            // The data session (NAS): set up over 5GS in SA, over EPS in NSA;
-            // the other when that one wasn't seen (a session moved between them;
-            // the standardized QCI and 5QI values match, so SA still says 5QI).
-            val s5g = diag?.session5g
-            val eps = diag?.sessionEps
-            val session = if (sa) s5g ?: eps else eps ?: s5g
-            session?.let {
-                add(Field("APN", it.apn ?: "–"))
-                add(Field(if (sa) "5QI" else "QCI", it.qosClass?.toString() ?: "–"))
-                add(Field("AMBR", ambr(it)))
-            }
+            if (sa) d?.tdd?.let { addAll(tddFields(it)) }
+            if (sa) addAll(sessionFields(sa = true))
         }
         return CellCard(if (sa) "NR primary cell" else "NR SCG", Rat.NR, fields, metrics, nci = if (sa) nci else null, more = more)
     }
+
+    /** An NR TDD pattern's row: period, DL/UL slots, the mixed slots' DL/UL symbols. */
+    private fun tddFields(t: TddPattern) = listOf(
+        Field("TDD period", tddPeriod(t.periodUs)),
+        Field("TDD slots", "${t.dlSlots}/${t.ulSlots}"),
+        Field("TDD symbols", "${t.dlSymbols}/${t.ulSymbols}")
+    )
 
     private fun wcdmaCell(): CellCard? {
         val w = loc?.wcdma

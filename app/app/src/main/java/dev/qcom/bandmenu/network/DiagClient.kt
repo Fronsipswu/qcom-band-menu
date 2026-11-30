@@ -45,10 +45,31 @@ data class DiagCarrier(
      *  % of PUSCH records retransmitted (B16D). Null when the carrier had
      *  none. */
     val ulRbs: Double? = null, val ulMcs: Double? = null, val ulModulation: String? = null, val ulPower: Double? = null,
-    val ulPucch: Double? = null, val ulBler: Double? = null
+    val ulPucch: Double? = null, val ulBler: Double? = null,
+    /** The cell's SIB1 q-RxLevMin (dBm), q-QualMin (dB) and p-Max (dBm). */
+    val qRxLevMin: Int? = null, val qQualMin: Int? = null, val pMax: Int? = null,
+    /** The cell's SIB1 TDD configuration; null for FDD or unknown. */
+    val tdd: LteTdd? = null
 ) {
     /** Any uplink value this window. */
     val hasUplink: Boolean get() = ulMbps != null || ulRbs != null || ulMcs != null || ulPower != null || ulPucch != null
+}
+
+/**
+ * An LTE TDD configuration (36.211 tables 4.2-2 and 4.2-1, normal CP): the
+ * uplink-downlink configuration (0-6) and the special subframe configuration (0-8).
+ */
+data class LteTdd(val config: Int, val special: Int) {
+    /** The period the subframe pattern repeats with, µs: 5 ms for configurations
+     *  0-2 (two identical halves per frame), else the 10 ms frame (3-5 switch
+     *  once; 6 switches every 5 ms, but its halves differ: DSUUU, DSUUD). */
+    val periodUs get() = if (config <= 2) 5000 else 10000
+    /** DL / UL subframes per period (special subframes not counted). */
+    val dlSubframes get() = intArrayOf(1, 2, 3, 6, 7, 8, 3)[config]
+    val ulSubframes get() = intArrayOf(3, 2, 1, 3, 2, 1, 5)[config]
+    /** The special subframe's DwPTS / UpPTS symbols. */
+    val dlSymbols get() = intArrayOf(3, 9, 10, 11, 12, 3, 9, 10, 11)[special]
+    val ulSymbols get() = if (special < 5) 1 else 2
 }
 
 /** One NR carrier over the helper's last window (B825/B823/B887/B97F/B8D8/B8A7). */
@@ -197,7 +218,10 @@ data class DiagStats(val windowMs: Long, val carriers: List<DiagCarrier>, val nr
                     txAntennas = c.i("tx"), rxAntennas = c.i("rx"), layers = c.d("layers"),
                     rsrpRx = c.chains("rsrp_rx"), rsrqRx = c.chains("rsrq_rx"), sinrRx = c.chains("sinr_rx"),
                     ulRbs = c.d("ul_rbs"), ulMcs = c.d("ul_mcs"), ulModulation = c.optString("ul_mod").ifEmpty { null },
-                    ulPower = c.d("ul_pwr"), ulPucch = c.d("ul_pucch"), ulBler = c.d("ul_bler")
+                    ulPower = c.d("ul_pwr"), ulPucch = c.d("ul_pucch"), ulBler = c.d("ul_bler"),
+                    qRxLevMin = c.i("qrxlevmin"), qQualMin = c.i("qqualmin"), pMax = c.i("pmax"),
+                    tdd = c.optJSONArray("tdd_cfg")?.takeIf { it.length() == 2 }
+                        ?.let { LteTdd(it.getInt(0), it.getInt(1)) }?.takeIf { it.config in 0..6 && it.special in 0..8 }
                 )
             }, nr, lteTimingAdvance = o.i("lte_ta"), nrTimingAdvance = o.i("nr_ta"),
                 nrNeighbours = o.optJSONArray("nr_nb")?.let { a ->
@@ -250,7 +274,7 @@ class DiagClient(private val context: Context) {
         private const val TAG = "DiagClient"
         private const val BINARY_NAME = "qbm-diagd"
         private const val SOCKET_NAME = "qbm_diagd"
-        private const val EXPECTED_VERSION = "1.22.38"
+        private const val EXPECTED_VERSION = "1.22.39"
     }
 
     private var socket: LocalSocket? = null
