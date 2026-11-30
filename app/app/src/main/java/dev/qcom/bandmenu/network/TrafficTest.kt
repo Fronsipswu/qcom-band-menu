@@ -82,19 +82,17 @@ class TrafficTest private constructor(context: Context) {
         lastError = null
         bytes.set(0)
         val endAt = if (c.seconds > 0) System.nanoTime() + c.seconds * 1_000_000_000L else 0L
+        _run.value = Run(true, c.upload, remaining = remaining(endAt))
         job = scope.launch {
             val workers = List(c.streams.coerceIn(1, MAX_STREAMS)) { launch { stream(c, endAt) } }
-            var last = bytes.get()
-            var lastAt = System.nanoTime()
+            val window = RateWindow(RATE_WINDOW_NANOS)
+            window.add(System.nanoTime(), bytes.get())
             while (isActive) {
-                _run.value = Run(true, c.upload, _run.value.mbps, remaining(endAt), lastError)
-                delay(1000)
+                delay(SAMPLE_MILLIS)
                 val now = System.nanoTime()
-                val total = bytes.get()
-                val mbps = (total - last) * 8.0 / ((now - lastAt) / 1e9) / 1e6
-                last = total; lastAt = now
                 if (endAt != 0L && now >= endAt) break
-                _run.value = Run(true, c.upload, mbps, remaining(endAt), lastError)
+                _run.value = Run(true, c.upload, window.add(now, bytes.get()),
+                    remaining(endAt), lastError)
             }
             workers.forEach { it.cancel() }
             closeAll()
@@ -172,8 +170,32 @@ class TrafficTest private constructor(context: Context) {
         private const val REQUEST_MAX_NS = 60_000_000_000L
         private const val UPLOAD_BYTES = 25_000_000L
 
+        /** Samples twice a second over a two-second window: a one-second rate
+         *  swings with TCP delivery (measured 128-308 Mbps at 1 s on one link). */
+        internal const val SAMPLE_MILLIS = 500L
+        internal const val RATE_WINDOW_NANOS = 2_000_000_000L
+
         @Volatile private var instance: TrafficTest? = null
         fun get(context: Context): TrafficTest =
             instance ?: synchronized(this) { instance ?: TrafficTest(context).also { instance = it } }
+    }
+}
+
+/**
+ * Payload rate over the most recent [windowNanos], from cumulative byte counts.
+ * Until a full window exists the rate covers the time since the first sample,
+ * so a test does not start near zero and climb artificially.
+ */
+internal class RateWindow(private val windowNanos: Long) {
+    private val samples = ArrayDeque<Pair<Long, Long>>()
+
+    /** Adds a sample and returns Mbps over the window ending at [atNanos]. */
+    fun add(atNanos: Long, bytes: Long): Double {
+        samples.addLast(atNanos to bytes)
+        // Keep the newest sample at or before the window start as its baseline.
+        while (samples.size > 2 && atNanos - samples[1].first >= windowNanos) samples.removeFirst()
+        val (startAt, startBytes) = samples.first()
+        val elapsed = atNanos - startAt
+        return if (elapsed <= 0) 0.0 else (bytes - startBytes) * 8_000.0 / elapsed
     }
 }

@@ -596,7 +596,8 @@ private fun testStatus(r: TrafficTest.Run): String {
     return when {
     r.running -> buildString {
         append(direction)
-        append(" | ").append(if (r.mbps >= 100) "%.0f".format(r.mbps) else "%.1f".format(r.mbps)).append(" Mbps")
+        // One decimal place at every rate, as Shannon Band Menu shows it.
+        append(" | ").append(String.format(Locale.US, "%.1f", r.mbps)).append(" Mbps")
         r.remaining?.let { append(" | %d:%02d".format(it / 60, it % 60)) }
         r.error?.let { append(" | ").append(it) }
     }
