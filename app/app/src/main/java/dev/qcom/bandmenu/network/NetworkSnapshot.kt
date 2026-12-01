@@ -341,7 +341,7 @@ class SnapshotBuilder(
             row("PCI", pci?.toString())
             row("TAC", (l?.tac ?: sys?.common?.get(Rat.LTE)?.tac)?.toString())
             row("TA", diag?.lteTimingAdvance?.toString())
-            row("Band", (band?.bandEnum ?: pcell?.bandEnum)?.let { NasBands.label(it) })
+            row("Band", (band?.bandEnum ?: pcell?.bandEnum)?.let { NasBands.label(it).removePrefix("B") })
             row("Bandwidth", (d?.bandwidthMhz ?: pcell?.bandwidthMhz ?: band?.bandwidthMhz)?.let(::mhz))
             row("EARFCN", earfcn?.toString())
             // eNB/cell only (not the full ECI): fits a slot, so DL / UL shares the row.
@@ -389,7 +389,7 @@ class SnapshotBuilder(
         return listOf(
             Field("APN", session.apn ?: "–"),
             Field(if (sa) "5QI" else "QCI", session.qosClass?.toString() ?: "–"),
-            Field("AMBR", ambr(session))
+            Field("AMBR (DL/UL)", ambr(session))
         )
     }
 

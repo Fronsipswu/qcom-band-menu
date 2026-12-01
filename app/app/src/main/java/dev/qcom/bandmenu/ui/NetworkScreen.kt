@@ -937,7 +937,8 @@ private fun CaTable(
     }
     if (uplink) { UplinkRows(::row, ::text, barMax, cellStyle, sa = carriers.none { it.diag != null }); return@Column }
     if (nr) { NrRows(::row, ::text, barMax, cellStyle, phyUl); return@Column }
-    row(stringResource(R.string.display_band)) { text(it.band, bold = true, color = bandColor(it.band) ?: MiuixTheme.colorScheme.onBackground) }
+    // LTE bands as bare numbers ("3"), NR keeps its prefix ("n78").
+    row(stringResource(R.string.display_band)) { text(it.band?.removePrefix("B"), bold = true, color = bandColor(it.band) ?: MiuixTheme.colorScheme.onBackground) }
     row("BW") { text(bandwidthText(it)) }
     // ENDC: EARFCN and NR-ARFCN share the row.
     row(if (endc) "ARFCN" else "EARFCN") { text(it.channel) }
