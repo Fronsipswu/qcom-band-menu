@@ -212,6 +212,13 @@
     <string name="display_frequency">Частота</string>
     <string name="display_cell_id">Cell ID</string>
     <string name="display_gnb_cell">gNB / Сота</string>
+    <string name="display_ssb_power">Мощность SSB</string>
+    <string name="display_ssb_frequency">Частота SSB</string>
+    <string name="display_tdd_period">Период TDD</string>
+    <string name="display_tdd_slots">Слоты TDD</string>
+    <string name="display_tdd_symbols">Символы TDD</string>
+    <string name="display_tdd_subframes">Субкадры TDD</string>
+    <string name="display_tdd_special">Спецсубкадр TDD</string>
     <string name="display_lte_primary">Первичная сота LTE</string>
     <string name="display_nr_primary">Первичная сота NR</string>
     <string name="display_wcdma_serving">Обслуживающая сота WCDMA</string>

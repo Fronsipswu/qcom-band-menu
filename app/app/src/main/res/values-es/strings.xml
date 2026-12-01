@@ -216,6 +216,13 @@
     <string name="display_frequency">Frecuencia</string>
     <string name="display_cell_id">ID de celda</string>
     <string name="display_gnb_cell">gNB / Celda</string>
+    <string name="display_ssb_power">Potencia SSB</string>
+    <string name="display_ssb_frequency">Frecuencia SSB</string>
+    <string name="display_tdd_period">Periodo TDD</string>
+    <string name="display_tdd_slots">Slots TDD</string>
+    <string name="display_tdd_symbols">Símbolos TDD</string>
+    <string name="display_tdd_subframes">Subtramas TDD</string>
+    <string name="display_tdd_special">Especial TDD</string>
     <string name="display_lte_primary">Celda primaria LTE</string>
     <string name="display_nr_primary">Celda primaria NR</string>
     <string name="display_wcdma_serving">Celda de servicio WCDMA</string>

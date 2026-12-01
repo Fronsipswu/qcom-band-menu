@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -918,8 +919,8 @@ private fun CaTable(
             }.padding(vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(label, modifier = Modifier.width(64.dp), style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary, fontWeight = if (header) FontWeight.Medium else null)
+            FittedLabel(label, 64.dp, MiuixTheme.textStyles.footnote1.copy(fontWeight = if (header) FontWeight.Medium else null),
+                MiuixTheme.colorScheme.onSurfaceVariantSummary)
             carriers.forEach { c ->
                 Box((if (fixedCols) Modifier.width(colWidth) else Modifier.weight(1f)).padding(horizontal = 3.dp), Alignment.Center) { cell(c) }
             }
@@ -1052,7 +1053,7 @@ private fun UplinkRows(
     val fg = MiuixTheme.colorScheme.onBackground
     @Composable fun r(label: String, cell: @Composable (Carrier) -> Unit) = row(label, false, cell)
     @Composable fun t(v: String?, bold: Boolean = false, color: Color = fg) = text(v, bold, color)
-    r(stringResource(R.string.display_band)) { t(it.band, bold = true, color = bandColor(it.band) ?: fg) }
+    r(stringResource(R.string.display_band)) { t(it.band?.removePrefix("B"), bold = true, color = bandColor(it.band) ?: fg) }
     // The carrier's bandwidth, as in the CA tables.
     r("BW") { t(it.bandwidthMhz?.let { b -> formatPlain(b) }) }
     r("RBs") {
@@ -1211,7 +1212,7 @@ internal fun CellValueBar(
     val color = signalLevelColor(scale.level(v))
     val fraction = scale.fraction(v)
     Box(
-        Modifier.widthIn(max = maxWidth).fillMaxWidth().clip(RoundedCornerShape(4.dp))
+        Modifier.widthIn(max = maxWidth).fillMaxWidth().heightIn(min = barMinHeight()).clip(RoundedCornerShape(4.dp))
             .background(MiuixTheme.colorScheme.onBackground.copy(alpha = 0.06f))
             .drawBehind {
                 val w = size.width * fraction
@@ -1253,12 +1254,43 @@ private fun FittedBarText(text: String, style: TextStyle, maxWidth: Dp) {
         color = MiuixTheme.colorScheme.onBackground, maxLines = 1, softWrap = false)
 }
 
+/**
+ * A bar's height at the table's normal text size (its 1 dp padding included):
+ * with many carriers the cell text shrinks (fittedCellStyle), but the bars
+ * keep this height and only get narrower.
+ */
+@Composable
+private fun barMinHeight(): Dp {
+    val measurer = rememberTextMeasurer()
+    val base = MiuixTheme.textStyles.body2.copy(fontFeatureSettings = "tnum", fontWeight = TableValueWeight)
+    val px = remember(base) { measurer.measure("-0", base, maxLines = 1, softWrap = false).size.height }
+    return with(LocalDensity.current) { px.toDp() } + 2.dp
+}
+
+/**
+ * A table row's label in a column [width] wide: on one line, its font shrunk
+ * only when the label is wider than the column (long translations); the line
+ * keeps the full-size text's height, so the row doesn't change height.
+ */
+@Composable
+private fun FittedLabel(text: String, width: Dp, style: TextStyle, color: Color) {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val available = with(density) { width.toPx() }
+    val full = remember(text, style) { measurer.measure(text, style, maxLines = 1, softWrap = false) }
+    val fit = if (full.size.width > available) available / full.size.width else 1f
+    Text(text,
+        style = if (fit < 1f) style.copy(fontSize = style.fontSize * fit) else style,
+        modifier = Modifier.width(width).then(if (fit < 1f) Modifier.height(with(density) { full.size.height.toDp() }) else Modifier),
+        color = color, maxLines = 1, softWrap = false)
+}
+
 /** The empty track pill with a grey dash: a bar cell with no value, kept at
  *  the filled bar's size. */
 @Composable
 internal fun EmptyTrack(maxWidth: Dp, style: TextStyle) {
     Box(
-        Modifier.widthIn(max = maxWidth).fillMaxWidth().clip(RoundedCornerShape(4.dp))
+        Modifier.widthIn(max = maxWidth).fillMaxWidth().heightIn(min = barMinHeight()).clip(RoundedCornerShape(4.dp))
             .background(MiuixTheme.colorScheme.onBackground.copy(alpha = 0.06f))
             .padding(vertical = 1.dp),
         contentAlignment = Alignment.Center
@@ -1293,7 +1325,7 @@ private fun CellGradientBar(
     }
     val blue = MiuixTheme.colorScheme.primary
     Box(
-        Modifier.widthIn(max = maxWidth).fillMaxWidth().clip(RoundedCornerShape(4.dp))
+        Modifier.widthIn(max = maxWidth).fillMaxWidth().heightIn(min = barMinHeight()).clip(RoundedCornerShape(4.dp))
             .background(MiuixTheme.colorScheme.onBackground.copy(alpha = 0.06f))
             .drawBehind {
                 val w = size.width * fraction
@@ -1437,12 +1469,7 @@ private fun CarrierAntennaRows(a: AntennaGroup, header: Boolean = true) = BoxWit
                 Modifier.fillMaxWidth().padding(vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    label,
-                    modifier = Modifier.width(64.dp),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = grey,
-                )
+                FittedLabel(label, 64.dp, MiuixTheme.textStyles.footnote1, grey)
                 labels.indices.forEach { k ->
                     Box(Modifier.width(colWidth).padding(horizontal = 3.dp), Alignment.Center) { cell(k) }
                 }

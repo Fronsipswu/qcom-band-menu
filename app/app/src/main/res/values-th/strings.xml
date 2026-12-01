@@ -216,6 +216,13 @@
     <string name="display_frequency">ความถี่</string>
     <string name="display_cell_id">รหัสเซลล์</string>
     <string name="display_gnb_cell">gNB / เซลล์</string>
+    <string name="display_ssb_power">กำลังส่ง SSB</string>
+    <string name="display_ssb_frequency">ความถี่ SSB</string>
+    <string name="display_tdd_period">คาบ TDD</string>
+    <string name="display_tdd_slots">สล็อต TDD</string>
+    <string name="display_tdd_symbols">สัญลักษณ์ TDD</string>
+    <string name="display_tdd_subframes">ซับเฟรม TDD</string>
+    <string name="display_tdd_special">ซับเฟรมพิเศษ TDD</string>
     <string name="display_lte_primary">เซลล์หลัก LTE</string>
     <string name="display_nr_primary">เซลล์หลัก NR</string>
     <string name="display_wcdma_serving">เซลล์ที่ให้บริการ WCDMA</string>
