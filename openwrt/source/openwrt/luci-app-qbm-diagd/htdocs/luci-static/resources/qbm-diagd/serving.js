@@ -359,8 +359,8 @@ function printableAscii(b) {
 function decodeName(enc, b) {
 	if (!b.length) return null;
 	if (enc === 1) {
-		/* UCS-2: broken surrogates and an odd last byte become U+FFFD, as Java's decoder does */
-		var s = new TextDecoder('utf-16be').decode(b).trim();
+		/* UCS-2 little-endian (QMI NAS). Broken surrogates and an odd last byte become U+FFFD, as Java's decoder does */
+		var s = new TextDecoder('utf-16le').decode(b).trim();
 		return s.length ? s : null;
 	}
 	return enc === 0 ? printableAscii(b) : null;
