@@ -118,6 +118,22 @@ class NasDecodeTest {
     }
 
     @Test
+    fun plmnNameUcs2IsLittleEndian() {
+        // TLV 0x10: spn enc/len/bytes, short enc/ci/spare/len/bytes, long enc/ci/spare/len/bytes.
+        val ctLong = "中国电信".toByteArray(Charsets.UTF_16LE).map { it.toInt() and 0xFF }.toIntArray()
+        assertEquals(listOf(0x2d, 0x4e, 0xfd, 0x56, 0x35, 0x75, 0xe1, 0x4f), ctLong.toList())
+        val short = "CT".toByteArray(Charsets.US_ASCII).map { it.toInt() }.toIntArray()
+        val f = QmiFrame.parse(frame(NasMsg.PLMN_NAME, tlv(0x10,
+            1, 0,
+            0, 0, 0, short.size, *short,
+            1, 0, 0, ctLong.size, *ctLong)))
+        val n = decodePlmnName(f)!!
+        assertNull(n.spn)
+        assertEquals("CT", n.shortName)
+        assertEquals("中国电信", n.longName)
+    }
+
+    @Test
     fun bandEnums() {
         assertEquals("B1", NasBands.label(120)); assertEquals("B3", NasBands.label(122))
         assertEquals("B28", NasBands.label(158)); assertEquals("B66", NasBands.label(161))

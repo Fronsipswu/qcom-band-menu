@@ -430,11 +430,14 @@ private fun printableAscii(b: ByteArray): String? {
     return s.takeIf { it.isNotEmpty() && it.all { c -> c in ' '..'~' } }
 }
 
-/** 0 = GSM default alphabet (unpacked ASCII-compatible on this modem), 1 = UCS-2. */
+/**
+ * 0 = GSM default alphabet (unpacked ASCII-compatible on this modem),
+ * 1 = UCS-2 little-endian (QMI NAS; e.g. 中国电信 is 2d 4e fd 56 35 75 e1 4f).
+ */
 private fun decodeName(enc: Int, b: ByteArray): String? {
     if (b.isEmpty()) return null
     return when (enc) {
-        1 -> String(b, Charsets.UTF_16BE).trim().takeIf { it.isNotEmpty() }
+        1 -> String(b, Charsets.UTF_16LE).trim().takeIf { it.isNotEmpty() }
         0 -> printableAscii(b)
         else -> null
     }
