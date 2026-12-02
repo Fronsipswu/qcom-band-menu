@@ -72,7 +72,7 @@ plmn_payload() {
 	local mcc=$1 mnc=$2 pcs=0
 	[ ${#mnc} = 3 ] && pcs=1
 	mcc=$(expr "$mcc" + 0); mnc=$(expr "$mnc" + 0)
-	printf '010400%02x%02x%02x%02x110100%02x' $((mcc & 255)) $((mcc >> 8)) $((mnc & 255)) $((mnc >> 8)) $pcs
+	printf '010400%02x%02x%02x%02x110100%02x12010001' $((mcc & 255)) $((mcc >> 8)) $((mnc & 255)) $((mnc >> 8)) $pcs
 }
 
 read_attr() {
