@@ -113,8 +113,9 @@ class NasDecodeTest {
         assertEquals(Plmn("520", "04"), bcdPlmn(byteArrayOf(0x25, 0xF0.toByte(), 0x40)))
         // MCC 310, MNC 260 -> BCD 13 00 62.
         assertEquals(Plmn("310", "260"), bcdPlmn(byteArrayOf(0x13, 0x00, 0x62)))
-        assertEquals("01040008020400110100" + "00", plmnNamePayload(Plmn("520", "04")))
-        assertTrue(plmnNamePayload(Plmn("310", "260")).endsWith("01"))
+        assertEquals("01040008020400110100" + "00" + "12010001", plmnNamePayload(Plmn("520", "04")))
+        assertTrue(plmnNamePayload(Plmn("310", "260")).endsWith("01" + "12010001"))
+        assertEquals("010400cc01010011010000" + "12010001", plmnNamePayload(Plmn("460", "01")))
     }
 
     @Test
@@ -131,6 +132,22 @@ class NasDecodeTest {
         assertNull(n.spn)
         assertEquals("CT", n.shortName)
         assertEquals("中国电信", n.longName)
+    }
+
+    private fun hex(s: String) = s.chunked(2).map { it.toInt(16) }.toIntArray()
+
+    @Test
+    fun plmnNameOnHomePlmnFromRealModem() {
+        // China Unicom SIM on 460 01 (its home PLMN), TLV 0x10 as the modem sent it.
+        // Without "always send": every name empty, so no operator name at all.
+        val hidden = decodePlmnName(QmiFrame.parse(frame(NasMsg.PLMN_NAME, tlv(0x10, *hex("00000000000000000000")))))!!
+        assertNull(hidden.spn); assertNull(hidden.shortName); assertNull(hidden.longName)
+        // With TLV 0x12 = 1: short and long name 中国联通 in UCS-2LE.
+        val shown = decodePlmnName(QmiFrame.parse(frame(NasMsg.PLMN_NAME,
+            tlv(0x10, *hex("0000010000082d4efd5654801a90010000082d4efd5654801a90")))))!!
+        assertNull(shown.spn)
+        assertEquals("中国联通", shown.shortName)
+        assertEquals("中国联通", shown.longName)
     }
 
     @Test
