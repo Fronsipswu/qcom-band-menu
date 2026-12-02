@@ -905,10 +905,12 @@ private fun CaTable(
     // the width, which shrinks them further.
     val colWidth = (maxWidth - 64.dp) / 4
     val fixedCols = carriers.size <= 4
-    val barMax = colWidth - 6.dp
+    val cellWidth = if (fixedCols) colWidth else (maxWidth - 64.dp) / carriers.size
+    // The bar's width in its cell; a bar's value text with a unit (" dBm") shrinks to fit it.
+    val barMax = cellWidth - 6.dp
     // Cell text shrinks when the columns get too narrow for the widest value
     // at the normal size (many carriers), instead of wrapping onto two lines.
-    val cellStyle = fittedCellStyle(carriers, if (fixedCols) colWidth else (maxWidth - 64.dp) / carriers.size)
+    val cellStyle = fittedCellStyle(carriers, cellWidth)
     Column {
     val line = MiuixTheme.colorScheme.onBackground.copy(alpha = 0.08f)
     @Composable
@@ -1073,11 +1075,11 @@ private fun UplinkRows(
     // Transmit power per channel, dBm.
     r("PUSCH") {
         CellValueBar(it.diag?.ulPower ?: it.nr?.ulPower, MetricKind.TX_POWER, barMax,
-            if (it.nr != null) Rat.NR else Rat.LTE, cellStyle, trackWhenEmpty = true, gradientFill = true, suffix = "dBm")
+            if (it.nr != null) Rat.NR else Rat.LTE, cellStyle, trackWhenEmpty = true, gradientFill = true, suffix = " dBm")
     }
     r("PUCCH") {
         CellValueBar(it.diag?.ulPucch ?: it.nr?.ulPucch, MetricKind.TX_POWER, barMax,
-            if (it.nr != null) Rat.NR else Rat.LTE, cellStyle, trackWhenEmpty = true, gradientFill = true, suffix = "dBm")
+            if (it.nr != null) Rat.NR else Rat.LTE, cellStyle, trackWhenEmpty = true, gradientFill = true, suffix = " dBm")
     }
     r("BLER") { BlerBar(it.diag?.ulBler ?: it.nr?.ulBler, barMax, cellStyle) }
     r("PHY UL") { t((it.diag?.ulMbps ?: it.nr?.ulMbps)?.let { u -> String.format(Locale.US, "%.1f", u) }, bold = true, color = UplinkColor) }
