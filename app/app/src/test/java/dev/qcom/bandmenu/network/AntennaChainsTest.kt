@@ -124,6 +124,18 @@ class AntennaChainsTest {
     }
 
     @Test
+    fun carriersWithoutRsrpGetNoColumn() {
+        // A phantom NR carrier (no RSRP, no chains) between the real ones; LTE's S2 has no measurement either.
+        val nr = org.json.JSONArray(nrCarriers).put(JSONObject("""{"cc":2,"pcell":false,"pci":7,"arfcn":520110,"band":41}"""))
+        val snap = build(mapOf(NetworkReads.SYS to nsaSys), stats(lteCarriers, nr.toString()))
+        assertEquals(ServiceMode.NR_NSA, snap.mode)
+        val (lte, nrGroup) = snap.carrierGroups
+        assertEquals(listOf("P" to "1650", "S1" to "300"), lte.carriers.map { it.role to it.channel })
+        assertEquals(listOf("P" to "640000", "S1" to "155000"), nrGroup.carriers.map { it.role to it.channel })
+        assertEquals(listOf("MCG", "S1", "SCG", "S2"), snap.endc!!.carriers.map { it.role })
+    }
+
+    @Test
     fun nrCaRxCountCapsEachCarriersMetricsInNsaAndSa() {
         val nr = org.json.JSONArray(nrCarriers)
         nr.getJSONObject(0).put("rx", 4)

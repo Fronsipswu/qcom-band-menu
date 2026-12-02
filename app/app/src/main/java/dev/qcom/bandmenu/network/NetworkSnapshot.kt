@@ -599,7 +599,10 @@ class SnapshotBuilder(
      * first round or so), the QMI table is used instead.
      */
     private fun diagCarriers(): CarrierGroup? {
-        val list = diag?.caCarriers?.takeIf { it.isNotEmpty() } ?: return null
+        // An SCell without RSRP is left out: the helper can list a carrier for
+        // a moment that has no measurement (a phantom column for ~1 s).
+        val list = diag?.caCarriers?.filter { it.slot == 0 || hasRsrp(it.rsrp, it.rsrpRx) }
+            ?.takeIf { it.isNotEmpty() } ?: return null
         return CarrierGroup(
             title = "Carrier aggregation",
             summary = "",
@@ -619,6 +622,10 @@ class SnapshotBuilder(
             }
         )
     }
+
+    /** A measured carrier: its RSRP, or any receive chain's. */
+    private fun hasRsrp(rsrp: Double?, rx: List<Double?>?) =
+        rsrp?.isFinite() == true || rx?.any { it?.isFinite() == true } == true
 
     /** QMI's bandwidth for a carrier, for DIAG rows without a current B184
      *  (some modems only send it on CA events). */
@@ -671,7 +678,8 @@ class SnapshotBuilder(
         val primary = list.firstOrNull { it.pcell == true }
             ?: list.firstOrNull { it.pcell == null && it.pci == qmiPci && it.arfcn == qmiArfcn }
             ?: list.minBy { it.cc }
-        val ordered = listOf(primary) + list.filter { it !== primary }.sortedBy { it.cc }
+        // SCells without RSRP are left out (a phantom carrier for ~1 s), so S1, S2... stay contiguous.
+        val ordered = listOf(primary) + list.filter { it !== primary && hasRsrp(it.rsrp, it.rsrpRx) }.sortedBy { it.cc }
         return CarrierGroup(
             title = "NR aggregation",
             summary = "",

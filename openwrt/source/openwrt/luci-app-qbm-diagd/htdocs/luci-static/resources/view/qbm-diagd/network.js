@@ -200,7 +200,8 @@ function nrCarriers(st, mode) {
 	if (!mode && (st.carriers || []).length > 0 && (st.carriers || []).some(hasLteActivity) && !list.some(hasNrActivity)) return [];
 	var primary = list.filter(function(c) { return c.pcell === true; })[0] ||
 		list.slice().sort(function(a, b) { return a.cc - b.cc; })[0];
-	var ordered = [ primary ].concat(list.filter(function(c) { return c !== primary; }).sort(function(a, b) { return a.cc - b.cc; }));
+	/* SCells without RSRP are left out (a phantom carrier for ~1 s), as LTE's radio.validLteCa */
+	var ordered = [ primary ].concat(list.filter(function(c) { return c !== primary && (isNum(c.rsrp) || (c.rsrp_rx || []).some(isNum)); }).sort(function(a, b) { return a.cc - b.cc; }));
 	return ordered.map(function(c, i) {
 		var band = c.band > 0 && radio.nrBandFits(c.band, c.arfcn) ? c.band : null;
 		return Object.assign({}, c, {
