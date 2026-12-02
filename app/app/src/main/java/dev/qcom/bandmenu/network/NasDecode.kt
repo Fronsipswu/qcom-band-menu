@@ -418,12 +418,7 @@ fun decodePlmnName(f: QmiFrame): PlmnName? = f.tlv(0x10)?.let {
     PlmnName(decodeName(spnEnc, spn), decodeName(sEnc, short), decodeName(lEnc, long))
 }
 
-/**
- * Request payload for GET_PLMN_NAME for a PLMN, keeping a 3-digit MNC.
- * TLV 0x12 (always send PLMN name) = 1: without it the modem honours the
- * SIM's display condition and returns empty names for the home PLMN (a China
- * Unicom SIM on 460 01 got no name at all; with it, 中国联通).
- */
+/** Request payload for GET_PLMN_NAME for a PLMN, keeping a 3-digit MNC. */
 fun plmnNamePayload(plmn: Plmn): String {
     val mcc = plmn.mcc.toInt(); val mnc = plmn.mnc.toInt()
     val pcs = if (plmn.mnc.length == 3) 1 else 0

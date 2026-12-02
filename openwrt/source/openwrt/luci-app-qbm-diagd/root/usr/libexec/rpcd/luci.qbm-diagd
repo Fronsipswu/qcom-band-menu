@@ -67,9 +67,7 @@ qmi() {
 }
 
 # GET_PLMN_NAME request payload for an MCC/MNC, as the app's plmnNamePayload:
-# TLV 0x01 (mcc u16, mnc u16), TLV 0x11 (MNC includes PCS digit),
-# TLV 0x12 (always send the PLMN name, even when the SIM's display
-# condition hides it on the home PLMN).
+# TLV 0x01 (mcc u16, mnc u16), TLV 0x11 (MNC includes PCS digit).
 plmn_payload() {
 	local mcc=$1 mnc=$2 pcs=0
 	[ ${#mnc} = 3 ] && pcs=1
