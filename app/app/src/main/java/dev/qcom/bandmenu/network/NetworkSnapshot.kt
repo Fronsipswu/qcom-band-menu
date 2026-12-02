@@ -275,7 +275,8 @@ class SnapshotBuilder(
             roundMs = roundMs,
             mode = mode,
             modeLabel = modeLabel(),
-            plmn = sys?.primaryPlmn ?: common?.plmn,
+            // Registered PLMN; 0x5F is the cell's first broadcast PLMN, which differs on a shared cell.
+            plmn = common?.plmn ?: sys?.primaryPlmn,
             roaming = common?.roaming,
             rrc = rrcFields(),
             cells = cells,

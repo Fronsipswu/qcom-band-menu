@@ -431,7 +431,7 @@ function snapshot(reads, diag, gnbBits, nrSupported) {
 	function nrBandFromArfcn(ch) {
 		var l = radio.nrBandLabel(ch, nrSupported);
 		if (!l || l.indexOf('/') < 0) return l;
-		var g = radio.nrBandGuess(ch, sys ? (sys.primaryPlmn || (common && common.plmn) || null) : null);
+		var g = radio.nrBandGuess(ch, sys ? ((common && common.plmn) || sys.primaryPlmn || null) : null);
 		return g ? 'n' + g : diag ? null : l;
 	}
 
@@ -577,7 +577,7 @@ function snapshot(reads, diag, gnbBits, nrSupported) {
 	return {
 		mode: mode, modeLabel: modeLabel, inService: MODES[mode][1] !== '',
 		rrc: rrc,
-		plmn: sys ? (sys.primaryPlmn || (common && common.plmn) || null) : null,
+		plmn: sys ? ((common && common.plmn) || sys.primaryPlmn || null) : null,
 		roaming: common ? common.roaming : null,
 		cells: cells,
 		loc: loc,

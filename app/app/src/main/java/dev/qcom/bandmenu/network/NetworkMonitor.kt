@@ -280,7 +280,7 @@ class NetworkMonitor(
     fun operatorNameForLabel(sim: Int): String? = try {
         val sys = request(sim, listOf(NetworkReads.SYS))[NetworkReads.SYS]
         val s = (sys as? ReadOutcome.Ok)?.frame?.takeIf { it.ok }?.let { runCatching { decodeSysInfo(it) }.getOrNull() }
-        val plmn = s?.primaryPlmn ?: s?.common?.values?.firstNotNullOfOrNull { it.plmn }
+        val plmn = s?.common?.values?.firstNotNullOfOrNull { it.plmn } ?: s?.primaryPlmn
         if (plmn != null) {
             readOperatorName(sim, plmn, s?.common?.values?.firstNotNullOfOrNull { it.roaming })
         } else {
