@@ -2,7 +2,7 @@
  * efs_lock.h: the LTE EARFCN-only lock, which the modem keeps in EFS item
  * files rather than behind a QMI request. Written through DIAG (subsystem
  * 0x13, EFS2) on the helper's DCI client, then the modem is restarted so it
- * reads them. SIM 1 only (the items have no second-subscription copy).
+ * reads them. SIM 2's items carry the "_Subscription01" suffix.
  */
 #ifndef EFS_LOCK_H
 #define EFS_LOCK_H

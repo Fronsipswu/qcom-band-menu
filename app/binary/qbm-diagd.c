@@ -15,9 +15,9 @@
  *   {"cmd":"stats","sim":N} -> SIM N's per-carrier summary since the previous
  *                       "stats" (N 1 or 2, default 1)
  *   {"cmd":"stop"}   -> unsubscribe, release and exit
- *   {"cmd":"earfcn_lock","sim":1,"earfcn":E,"band":B} -> the LTE EARFCN-only
+ *   {"cmd":"earfcn_lock","sim":N,"earfcn":E,"band":B} -> the LTE EARFCN-only
  *                       lock (EFS items, then a modem restart); earfcn 0 clears
- *   {"cmd":"earfcn_lock_get","sim":1} -> {"earfcn":E,"band":B}, 0 = no lock
+ *   {"cmd":"earfcn_lock_get","sim":N} -> {"earfcn":E,"band":B}, 0 = no lock
  * Without a "stats" request for WATCHDOG_MS the helper unsubscribes and exits
  * by itself, so it never keeps logging after the app goes away.
  *
@@ -81,7 +81,7 @@
 #include "nas_session.h"   /* the data session's APN, QoS class and AMBR */
 #include "efs_lock.h"      /* the LTE EARFCN-only lock (EFS items) */
 
-#define HELPER_VERSION "1.22.39"
+#define HELPER_VERSION "1.22.40"
 #define SOCKET_NAME "qbm_diagd"
 #define WATCHDOG_MS 15000             /* app polls every ~1 s; tolerates stalls */
 #define DIAG_PROC_MSM 0

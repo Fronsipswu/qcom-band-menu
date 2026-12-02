@@ -7,11 +7,14 @@
  * Clearing deletes the first two and zeroes the EARFCNs of the third. The
  * modem reads them when it starts, so the writes are committed (EFS sync)
  * and the modem restarted. Checked on an SM8550 (X70), 2026-11-19.
+ * SIM 2 has its own copies, the same paths with "_Subscription01" appended
+ * (the modem's per-subscription item naming); checked 2026-12-02.
  */
 #include "efs_lock.h"
 
 #include <pthread.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
@@ -20,6 +23,13 @@
 #define CAMP_BAND   "/nv/item_files/modem/lte/ML1/camp_band_earfcn"
 #define RESTRICT    "/nv/item_files/modem/lte/rrc/efs/cell_restrict_opt_params"
 #define RESTRICT_SIZE 36
+
+/* The item's path for `sim` (1 or 2). */
+static const char *item_path(const char *base, int sim, char *buf, size_t size) {
+    if (sim == 1) return base;
+    snprintf(buf, size, "%s_Subscription01", base);
+    return buf;
+}
 
 enum { EFS_HELLO = 0, EFS_UNLINK = 8, EFS_PUT = 38, EFS_GET = 39, EFS_SYNC = 48, EFS_SYNC_STATUS = 49 };
 
@@ -159,13 +169,17 @@ static int restart_modem(void) {
 
 int efs_lock_set(int sim, int earfcn, int band, const char **err) {
     *err = NULL;
-    if (sim != 1) { *err = "SIM 1 only"; return -1; }
+    if (sim != 1 && sim != 2) { *err = "Invalid SIM"; return -1; }
     if (earfcn < 0 || earfcn > 65535 || (earfcn && (band < 1 || band > 255))) { *err = "Invalid EARFCN"; return -1; }
+    char b1[96], b2[96], b3[96];
+    const char *lock_path = item_path(EARFCN_LOCK, sim, b1, sizeof b1);
+    const char *camp_path = item_path(CAMP_BAND, sim, b2, sizeof b2);
+    const char *restrict_path = item_path(RESTRICT, sim, b3, sizeof b3);
     hello();
     /* The restriction item keeps its other bytes; a missing one starts as the
      * modem's default (first byte 1). */
     unsigned char restrict_item[RESTRICT_SIZE] = { 1 };
-    int got = get_item(RESTRICT, restrict_item, RESTRICT_SIZE);
+    int got = get_item(restrict_path, restrict_item, RESTRICT_SIZE);
     if (got == -1) { *err = "EFS read failed"; return -1; }
     put32(restrict_item + 0x1C, (uint32_t)earfcn);
     put32(restrict_item + 0x20, (uint32_t)earfcn);
@@ -174,16 +188,16 @@ int efs_lock_set(int sim, int earfcn, int band, const char **err) {
         unsigned char lock[4], camp[4];
         put16(lock, earfcn); put16(lock + 2, earfcn);
         put16(camp, band); put16(camp + 2, earfcn);
-        ok = put_item(RESTRICT, restrict_item, RESTRICT_SIZE) == 0 && put_item(EARFCN_LOCK, lock, 4) == 0
-             && put_item(CAMP_BAND, camp, 4) == 0;
+        ok = put_item(restrict_path, restrict_item, RESTRICT_SIZE) == 0 && put_item(lock_path, lock, 4) == 0
+             && put_item(camp_path, camp, 4) == 0;
         /* Read back before restarting the modem for it. */
         unsigned char check[4];
         int e = 0, b = 0;
-        if (ok) ok = get_item(EARFCN_LOCK, check, 4) == 0 && !memcmp(check, lock, 4)
+        if (ok) ok = get_item(lock_path, check, 4) == 0 && !memcmp(check, lock, 4)
                      && efs_lock_get(sim, &e, &b) == 1 && e == earfcn && b == band;
     } else {
-        ok = unlink_item(EARFCN_LOCK) == 0 && unlink_item(CAMP_BAND) == 0
-             && (got == -2 || put_item(RESTRICT, restrict_item, RESTRICT_SIZE) == 0);
+        ok = unlink_item(lock_path) == 0 && unlink_item(camp_path) == 0
+             && (got == -2 || put_item(restrict_path, restrict_item, RESTRICT_SIZE) == 0);
     }
     if (!ok) { *err = "EFS write failed"; return -1; }
     if (sync_efs() < 0) { *err = "EFS sync failed"; return -1; }
@@ -193,10 +207,11 @@ int efs_lock_set(int sim, int earfcn, int band, const char **err) {
 
 int efs_lock_get(int sim, int *earfcn, int *band) {
     *earfcn = *band = 0;
-    if (sim != 1) return 0;
+    if (sim != 1 && sim != 2) return 0;
+    char buf[96];
     hello();
     unsigned char camp[4];
-    int r = get_item(CAMP_BAND, camp, 4);
+    int r = get_item(item_path(CAMP_BAND, sim, buf, sizeof buf), camp, 4);
     if (r == -2) return 0;
     if (r < 0) return -1;
     *band = camp[0] | camp[1] << 8;

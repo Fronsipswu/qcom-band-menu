@@ -274,7 +274,7 @@ class DiagClient(private val context: Context) {
         private const val TAG = "DiagClient"
         private const val BINARY_NAME = "qbm-diagd"
         private const val SOCKET_NAME = "qbm_diagd"
-        private const val EXPECTED_VERSION = "1.22.39"
+        private const val EXPECTED_VERSION = "1.22.40"
     }
 
     private var socket: LocalSocket? = null
@@ -316,7 +316,7 @@ class DiagClient(private val context: Context) {
     }
 
     /**
-     * The LTE EARFCN-only lock (EFS items; SIM 1): locks [earfcn] in [band],
+     * The LTE EARFCN-only lock (EFS items) on [sim]: locks [earfcn] in [band],
      * or with [earfcn] 0 clears it, then the helper restarts the modem.
      * Blocking. The reply's "ok" and "error".
      */
