@@ -46,8 +46,11 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
@@ -890,63 +893,67 @@ private fun SimCellLockPage(
                 .takeIf { lteLocked != null && earfcn != null && lteKey(earfcn, ltePcis) == lteLocked }
         )
 
-        if (experimentalEnabled) {
-            // Field 7: the EARFCN-only lock (EFS items, then a modem restart).
-            // Done sends the EARFCN, or with the box empty clears the lock,
-            // each after a warning; the box shows the lock in place.
-            LaunchedEffect(refreshKey) { onEarfcnOnlyRefresh() }
-            LaunchedEffect(earfcnOnlyLocked) { earfcnOnlyLocked?.let { earfcnOnlyText = it.toString() } }
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                stringResource(R.string.lock_earfcn_only_title),
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            val o7 = labelOverrides[7]
-            val lockedLabel = earfcnOnlyLocked?.let { stringResource(R.string.lock_status_earfcn_only, it.toString()) }
-            TextField(
-                value = earfcnOnlyText,
-                onValueChange = { earfcnOnlyText = it },
-                label = o7?.text ?: lockedLabel ?: "EARFCN",
-                colors = TextFieldDefaults.textFieldColors(
-                    labelColor = o7?.color ?: if (lockedLabel != null) GreenColor else defaultLabelColor
-                ),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = switchableNumericKeyboard,
-                keyboardActions = KeyboardActions(onDone = {
-                    keyboard?.hide()
-                    val t = earfcnOnlyText.trim()
-                    // Nothing to clear, or the lock already in place: no restart.
-                    if ((t.isEmpty() && earfcnOnlyLocked == null) || t == earfcnOnlyLocked?.toString()) return@KeyboardActions
-                    earfcnOnlyConfirm = t
-                })
-            )
-            earfcnOnlyConfirm?.let { pending ->
-                WindowDialog(
-                    show = true,
-                    title = stringResource(R.string.lock_earfcn_only_dialog_title),
-                    summary = stringResource(if (pending.isEmpty()) R.string.lock_earfcn_only_clear_confirm else R.string.lock_earfcn_only_confirm),
-                    onDismissRequest = { earfcnOnlyConfirm = null }
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TextButton(
-                            text = stringResource(R.string.common_no),
-                            onClick = { earfcnOnlyConfirm = null },
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(
-                            text = stringResource(R.string.common_yes),
-                            onClick = {
-                                earfcnOnlyConfirm = null
-                                onApplyLock(simSlot + 1, 7, pending)
-                            },
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.textButtonColorsPrimary()
-                        )
-                    }
+        // Field 7: the EARFCN-only lock (EFS items, then a modem restart).
+        // Done sends the EARFCN, or with the box empty clears the lock,
+        // each after a warning; the box shows the lock in place.
+        LaunchedEffect(refreshKey) { onEarfcnOnlyRefresh() }
+        LaunchedEffect(earfcnOnlyLocked) { earfcnOnlyLocked?.let { earfcnOnlyText = it.toString() } }
+        Spacer(modifier = Modifier.height(12.dp))
+        // The "(NV write + restart modem)" part in the warning snackbar's yellow.
+        val earfcnOnlyTitle = stringResource(R.string.lock_earfcn_only_title)
+        val warnAt = earfcnOnlyTitle.indexOfFirst { it == '(' || it == '（' }.takeIf { it >= 0 } ?: earfcnOnlyTitle.length
+        Text(
+            buildAnnotatedString {
+                append(earfcnOnlyTitle.substring(0, warnAt))
+                withStyle(SpanStyle(color = Color(0xFFFBC02D))) { append(earfcnOnlyTitle.substring(warnAt)) }
+            },
+            style = MiuixTheme.textStyles.body2,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            modifier = Modifier.padding(horizontal = 16.dp)
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        val o7 = labelOverrides[7]
+        val lockedLabel = earfcnOnlyLocked?.let { stringResource(R.string.lock_status_earfcn_only, it.toString()) }
+        TextField(
+            value = earfcnOnlyText,
+            onValueChange = { earfcnOnlyText = it },
+            label = o7?.text ?: lockedLabel ?: "EARFCN",
+            colors = TextFieldDefaults.textFieldColors(
+                labelColor = o7?.color ?: if (lockedLabel != null) GreenColor else defaultLabelColor
+            ),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = switchableNumericKeyboard,
+            keyboardActions = KeyboardActions(onDone = {
+                keyboard?.hide()
+                val t = earfcnOnlyText.trim()
+                // Nothing to clear, or the lock already in place: no restart.
+                if ((t.isEmpty() && earfcnOnlyLocked == null) || t == earfcnOnlyLocked?.toString()) return@KeyboardActions
+                earfcnOnlyConfirm = t
+            })
+        )
+        earfcnOnlyConfirm?.let { pending ->
+            WindowDialog(
+                show = true,
+                title = stringResource(R.string.lock_earfcn_only_dialog_title),
+                summary = stringResource(if (pending.isEmpty()) R.string.lock_earfcn_only_clear_confirm else R.string.lock_earfcn_only_confirm),
+                onDismissRequest = { earfcnOnlyConfirm = null }
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TextButton(
+                        text = stringResource(R.string.common_no),
+                        onClick = { earfcnOnlyConfirm = null },
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        text = stringResource(R.string.common_yes),
+                        onClick = {
+                            earfcnOnlyConfirm = null
+                            onApplyLock(simSlot + 1, 7, pending)
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.textButtonColorsPrimary()
+                    )
                 }
             }
         }
