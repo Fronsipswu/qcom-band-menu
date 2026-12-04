@@ -17,8 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -29,20 +27,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import kotlin.math.abs
-import kotlin.math.ceil
-import kotlin.math.floor
-import kotlin.math.round
 import androidx.compose.foundation.layout.size
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -168,51 +157,13 @@ fun MainScreen(
     val selectedIndex by remember { derivedStateOf { pagerState.targetPage } }
     fun selectPage(index: Int) {
         if (pagerState.targetPage != index) {
-            pagerScope.launch { pagerState.animateScrollToPage(index) }
+            pagerScope.launch { pagerState.animateScrollToPage(index, animationSpec = PageSettleSpec) }
         }
     }
 
-    // An inner SIM pager on its last page hands an edge swipe to this pager
-    // through nested scroll, but the release fling stays with the inner pager,
-    // which can't move. This pager then gets no fling of its own: it either
-    // stopped between pages or snapped back to the nearest page, so only a
-    // long, slow drag reached the next page. When a child's horizontal fling
-    // starts while this pager is off a page boundary, settle it here (toward
-    // the fling, or to the nearest page if slow) and take the velocity.
     val density = LocalDensity.current
-    val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
-    val settleAfterChildFling = remember(pagerState, density, isLtr) {
-        object : NestedScrollConnection {
-            override suspend fun onPreFling(available: Velocity): Velocity {
-                val offset = pagerState.currentPageOffsetFraction
-                if (abs(offset) < 0.001f) return Velocity.Zero
-                val position = pagerState.currentPage + offset
-                // Off a page boundary this pager was dragged sideways, so it
-                // settles whatever the release: a thumb lifting on a slight
-                // vertical arc (|vx| < |vy|) used to leave it between pages.
-                // Only a mostly horizontal release picks the direction.
-                val horizontal = abs(available.x) >= abs(available.y)
-                // Finger moving toward the start of the layout = next page.
-                val towardNext = if (isLtr) -available.x else available.x
-                val threshold = with(density) { SettleVelocityThreshold.toPx() }
-                val target = when {
-                    horizontal && towardNext > threshold -> ceil(position)
-                    horizontal && towardNext < -threshold -> floor(position)
-                    else -> round(position)
-                }.toInt().coerceIn(0, pagerState.pageCount - 1)
-                // Run the settle here, not in a separate coroutine: the fling
-                // then carries on only after it, so this pager's own post-fling
-                // snap (velocity already taken) finds it on a page and does
-                // nothing. A launched animation was cancelled by that snap.
-                try {
-                    pagerState.animateScrollToPage(target, animationSpec = PageSettleSpec)
-                } catch (e: CancellationException) {
-                    // A new touch took over; let it.
-                }
-                return Velocity(available.x, 0f)
-            }
-        }
-    }
+    val settleAfterChildFling = rememberSettleAfterChildFling(pagerState)
+    SettlePagerWhenIdle(pagerState)
 
     val surfaceColor = MiuixTheme.colorScheme.surface
     val backdrop = rememberLayerBackdrop(onDraw = {
@@ -477,11 +428,3 @@ fun MainScreen(
         }
     }
 }
-
-/** Same fling threshold as Compose's pager snapping (PagerDefaults). */
-private val SettleVelocityThreshold = 400.dp
-
-/** Page settle: stiffer than the default snap spring, whose long, barely
- *  visible tail kept the pager scrolling, and a tap during a scroll only stops
- *  it (the page's controls didn't react for a moment after a swipe). */
-private val PageSettleSpec = spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)

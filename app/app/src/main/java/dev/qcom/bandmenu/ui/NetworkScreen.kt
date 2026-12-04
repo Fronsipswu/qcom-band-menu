@@ -5,7 +5,9 @@ import dev.qcom.bandmenu.AppTheme
 import dev.qcom.bandmenu.R
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -303,6 +305,8 @@ fun NetworkScreen(
     val pagerState = rememberPagerState(initialPage = if (onePage) 0 else state.sim - 1,
         pageCount = { if (simOffset == 1 || !sim2Available) 1 else 2 })
     val pagerScope = rememberCoroutineScope()
+    val settleAfterChildFling = rememberSettleAfterChildFling(pagerState)
+    SettlePagerWhenIdle(pagerState)
     val currentOffset by rememberUpdatedState(simOffset)
     LaunchedEffect(pagerState) {
         // Follows the SIM shown, so SIM 1 turning off (same page, now SIM 2)
@@ -374,7 +378,7 @@ fun NetworkScreen(
                         val target = it - simOffset
                         if (target !in 0 until pagerState.pageCount) return@TabRowWithContour
                         haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-                        if (pagerState.targetPage != target) pagerScope.launch { pagerState.animateScrollToPage(target) }
+                        if (pagerState.targetPage != target) pagerScope.launch { pagerState.animateScrollToPage(target, animationSpec = PageSettleSpec) }
                     },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
                 )
@@ -383,6 +387,7 @@ fun NetworkScreen(
                 HorizontalPager(
                     state = pagerState,
                     beyondViewportPageCount = 1,
+                    flingBehavior = PagerDefaults.flingBehavior(state = pagerState, snapAnimationSpec = PageSettleSpec),
                     verticalAlignment = Alignment.Top,
                     modifier = Modifier.fillMaxWidth().then(pagerHeight?.let { Modifier.height(it) } ?: Modifier)
                 ) { page ->
@@ -396,6 +401,7 @@ fun NetworkScreen(
                             operatorName = state.lastBySim[sim]?.operatorName, error = null)
                     Column(
                         modifier = Modifier
+                            .nestedScroll(settleAfterChildFling)
                             .padding(horizontal = 16.dp)
                             // Natural height, unconstrained by the pager (see pagerHeight).
                             .wrapContentHeight(align = Alignment.Top, unbounded = true)
@@ -758,13 +764,19 @@ private fun SummaryCard(snap: NetworkSnapshot, state: NetworkMonitor.State, serv
 private fun FieldPages(pages: List<@Composable () -> Unit>) {
     val state = rememberPagerState(pageCount = { pages.size })
     val scope = rememberCoroutineScope()
-    HorizontalPager(state = state, beyondViewportPageCount = pages.size, verticalAlignment = Alignment.Top) { pages[it]() }
+    SettlePagerWhenIdle(state)
+    HorizontalPager(
+        state = state,
+        beyondViewportPageCount = pages.size,
+        flingBehavior = PagerDefaults.flingBehavior(state = state, snapAnimationSpec = PageSettleSpec),
+        verticalAlignment = Alignment.Top
+    ) { pages[it]() }
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.Center) {
         pages.indices.forEach { i ->
             Box(
                 Modifier.padding(horizontal = 3.dp).size(6.dp).clip(CircleShape)
                     .background(MiuixTheme.colorScheme.onBackground.copy(alpha = if (state.currentPage == i) 1f else 0.25f))
-                    .clickable { scope.launch { state.animateScrollToPage(i) } }
+                    .clickable { scope.launch { state.animateScrollToPage(i, animationSpec = PageSettleSpec) } }
             )
         }
     }

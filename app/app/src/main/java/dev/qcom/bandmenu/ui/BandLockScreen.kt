@@ -32,7 +32,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -203,6 +205,8 @@ fun BandLockScreen(
     val simOffset = modemState?.simOffset ?: 0
     val pagerState = rememberPagerState(pageCount = { modemState?.simPageCount ?: 2 })
     val pagerScope = rememberCoroutineScope()
+    val settleAfterChildFling = rememberSettleAfterChildFling(pagerState)
+    SettlePagerWhenIdle(pagerState)
     val currentOffset by rememberUpdatedState(simOffset)
     val selectedSim by remember { derivedStateOf { pagerState.targetPage + currentOffset } }
     val slotStates = remember { arrayOf(SlotBandState(), SlotBandState()) }
@@ -249,7 +253,7 @@ fun BandLockScreen(
                                 if (target !in 0 until pagerState.pageCount) return@TabRowWithContour
                                 hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
                                 if (pagerState.targetPage != target) {
-                                    pagerScope.launch { pagerState.animateScrollToPage(target) }
+                                    pagerScope.launch { pagerState.animateScrollToPage(target, animationSpec = PageSettleSpec) }
                                 }
                             },
                             modifier = Modifier.fillMaxWidth()
@@ -261,6 +265,7 @@ fun BandLockScreen(
                             state = pagerState,
                             beyondViewportPageCount = 1,
                             userScrollEnabled = true,
+                            flingBehavior = PagerDefaults.flingBehavior(state = pagerState, snapAnimationSpec = PageSettleSpec),
                             verticalAlignment = Alignment.Top,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -277,6 +282,7 @@ fun BandLockScreen(
                             val refreshKey = if (slot == 0) refreshKey0 else refreshKey1
                             Column(
                                 modifier = Modifier
+                                    .nestedScroll(settleAfterChildFling)
                                     // Measure the page content without the pager's height
                                     // constraint so its natural height is tracked even when
                                     // the pager is sized to the other page.
@@ -1082,6 +1088,7 @@ private fun BandFilterSheet(
     // Same single-source-of-truth pattern as the SIM pager above.
     val sheetPagerState = rememberPagerState(pageCount = { 2 })
     val sheetPagerScope = rememberCoroutineScope()
+    SettlePagerWhenIdle(sheetPagerState)
     val tabIndex by remember { derivedStateOf { sheetPagerState.targetPage } }
     val hapticFeedback = LocalHapticFeedback.current
 
@@ -1192,6 +1199,7 @@ private fun BandFilterSheet(
                     state = sheetPagerState,
                     beyondViewportPageCount = 1,
                     userScrollEnabled = true,
+                    flingBehavior = PagerDefaults.flingBehavior(state = sheetPagerState, snapAnimationSpec = PageSettleSpec),
                     verticalAlignment = Alignment.Top,
                     modifier = Modifier.fillMaxWidth()
                 ) { page ->

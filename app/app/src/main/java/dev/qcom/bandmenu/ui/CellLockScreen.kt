@@ -20,7 +20,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -219,6 +221,8 @@ fun CellLockScreen(
     // screen. Page p is slot p + simOffset (1 when only SIM 2 is usable).
     val simOffset = modemState?.simOffset ?: 0
     val pagerState = rememberPagerState(pageCount = { modemState?.simPageCount ?: 2 })
+    val settleAfterChildFling = rememberSettleAfterChildFling(pagerState)
+    SettlePagerWhenIdle(pagerState)
     val currentOffset by rememberUpdatedState(simOffset)
     val selectedSim by remember { derivedStateOf { pagerState.targetPage + currentOffset } }
     // The SIM the caller was last told about, so a swipe and a tab tap each
@@ -284,7 +288,7 @@ fun CellLockScreen(
                                         onSimSwitch(index)
                                     }
                                     if (pagerState.targetPage != target) {
-                                        scope.launch { pagerState.animateScrollToPage(target) }
+                                        scope.launch { pagerState.animateScrollToPage(target, animationSpec = PageSettleSpec) }
                                     }
                                 },
                                 modifier = Modifier.weight(1f)
@@ -294,13 +298,15 @@ fun CellLockScreen(
                         HorizontalPager(
                             state = pagerState,
                             beyondViewportPageCount = 1,
+                            flingBehavior = PagerDefaults.flingBehavior(state = pagerState, snapAnimationSpec = PageSettleSpec),
                             modifier = Modifier.fillMaxWidth().weight(1f)
                         ) { page ->
                             val slot = page + simOffset
                             val cellLock = if (slot == 0) modemState.sim1CellLock else modemState.sim2CellLock
-                            if (slot == 1 && !modemState.sim2Available) {
-                                Column(modifier = Modifier.fillMaxSize().padding(top = 16.dp)) { Sim2UnavailableNote() }
-                            } else SimCellLockPage(
+                            Box(modifier = Modifier.fillMaxSize().nestedScroll(settleAfterChildFling)) {
+                                if (slot == 1 && !modemState.sim2Available) {
+                                    Column(modifier = Modifier.fillMaxSize().padding(top = 16.dp)) { Sim2UnavailableNote() }
+                                } else SimCellLockPage(
                                 simSlot = slot,
                                 cellLockState = if (slot == 0) modemState.sim1CellLock else modemState.sim2CellLock,
                                 plmnLockState = if (slot == 0) modemState.sim1PlmnLock else modemState.sim2PlmnLock,
@@ -348,6 +354,7 @@ fun CellLockScreen(
                                     )
                                 }
                             )
+                            }
                         }
                     }
                 }
