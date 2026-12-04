@@ -77,4 +77,55 @@ class PagerSettleTest {
         assertEquals(0, pagerSettleTarget(0, -0.2f, 2, 2000f, 0f, 1000f, isLtr = true))
         assertEquals(0, pagerSettleTarget(0, 0.3f, 1, -2000f, 0f, 1000f, isLtr = true))
     }
+
+    @Test
+    fun moderateSwipe_usesDecayProjectionToAdvance() {
+        // 35% dragged forward with sub-threshold velocity whose decay projects +0.22 pages -> 57% -> next page.
+        assertEquals(
+            2,
+            pagerSettleTarget(
+                currentPage = 1,
+                offsetFraction = 0.35f,
+                pageCount = 4,
+                velocityX = -700f,
+                velocityY = 50f,
+                thresholdPx = 1400f,
+                isLtr = true,
+                projectedDeltaPages = 0.22f
+            )
+        )
+        // Small accidental drag (15%) with tiny projection (+0.05) stays on page 1.
+        assertEquals(
+            1,
+            pagerSettleTarget(
+                currentPage = 1,
+                offsetFraction = 0.15f,
+                pageCount = 4,
+                velocityX = -200f,
+                velocityY = 0f,
+                thresholdPx = 1400f,
+                isLtr = true,
+                projectedDeltaPages = 0.05f
+            )
+        )
+    }
+
+    @Test
+    fun decayProjection_clampsToAdjacentPageAndRespectsReverseFlick() {
+        // Even large projection never skips 2 pages from position 1.35.
+        assertEquals(
+            2,
+            pagerSettleTarget(1, 0.35f, 4, -900f, 0f, 1400f, isLtr = true, projectedDeltaPages = 2.5f)
+        )
+        // Dragged 60% forward, then pulled back slightly -> cancels back to page 1.
+        assertEquals(
+            1,
+            pagerSettleTarget(1, 0.60f, 4, 600f, 0f, 1400f, isLtr = true, projectedDeltaPages = -0.20f)
+        )
+        // Vertical lift ignores horizontal projection and rounds raw position.
+        assertEquals(
+            1,
+            pagerSettleTarget(1, 0.35f, 4, -700f, 1500f, 1400f, isLtr = true, projectedDeltaPages = 0.25f)
+        )
+    }
 }

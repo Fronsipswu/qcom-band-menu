@@ -299,6 +299,7 @@ fun CellLockScreen(
                             state = pagerState,
                             beyondViewportPageCount = 1,
                             flingBehavior = PagerDefaults.flingBehavior(state = pagerState, snapAnimationSpec = PageSettleSpec),
+                            overscrollEffect = null,
                             modifier = Modifier.fillMaxWidth().weight(1f)
                         ) { page ->
                             val slot = page + simOffset
@@ -675,6 +676,7 @@ private fun SimCellLockPage(
     val switchableNumericKeyboard = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Done)
     val defaultLabelColor = MiuixTheme.colorScheme.onSecondaryContainer
 
+    WithVerticalScrollSlop { restoreSlop ->
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -682,6 +684,7 @@ private fun SimCellLockPage(
             .verticalScroll(scrollState)
             .padding(bottom = navbarSpace)
     ) {
+        restoreSlop {
         if (hasNrHardware) {
             Spacer(modifier = Modifier.height(16.dp))
 
@@ -989,6 +992,8 @@ private fun SimCellLockPage(
         cellTable()
 
         Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
     }
 }
 

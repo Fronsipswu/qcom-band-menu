@@ -238,6 +238,7 @@ fun BandLockScreen(
                         .layerBackdrop(screenBackdrop),
                     contentPadding = PaddingValues(top = topBarHeight)
                 ) {
+                    WithVerticalScrollSlop { restoreSlop ->
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -245,6 +246,7 @@ fun BandLockScreen(
                             .padding(top = topBarHeight)
                             .padding(bottom = navbarSpace + fabSpace)
                     ) {
+                        restoreSlop {
                         TabRowWithContour(
                             tabs = simLabels,
                             selectedTabIndex = selectedSim,
@@ -266,6 +268,7 @@ fun BandLockScreen(
                             beyondViewportPageCount = 1,
                             userScrollEnabled = true,
                             flingBehavior = PagerDefaults.flingBehavior(state = pagerState, snapAnimationSpec = PageSettleSpec),
+                            overscrollEffect = null,
                             verticalAlignment = Alignment.Top,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -311,6 +314,8 @@ fun BandLockScreen(
                                 )
                             }
                         }
+                        }
+                    }
                     }
                 }
 

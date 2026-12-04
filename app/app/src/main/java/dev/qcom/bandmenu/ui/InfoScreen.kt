@@ -76,16 +76,19 @@ fun InfoScreen(
     val languages = remember { AppLanguage.supported(context) }
     val names = remember(languages) { languages.associateWith { AppLanguage.name(context, it) } }
 
+    val scrollState = rememberScrollState()
     Box(modifier = Modifier.fillMaxSize()) {
+        WithVerticalScrollSlop { restoreSlop ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState, enabled = scrollState.maxValue > 0)
                 .padding(contentPadding)
                 .padding(horizontal = 16.dp)
                 .padding(bottom = navbarSpace),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            restoreSlop {
             Spacer(modifier = Modifier.height(24.dp))
 
             SmallTitle(stringResource(R.string.info_about))
@@ -128,6 +131,8 @@ fun InfoScreen(
             )
 
             Spacer(modifier = Modifier.height(24.dp))
+            }
+        }
         }
 
         WindowIconDropdownMenu(

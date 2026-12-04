@@ -343,6 +343,7 @@ fun NetworkScreen(
             modifier = Modifier.fillMaxSize().layerBackdrop(screenBackdrop),
             contentPadding = PaddingValues(top = topBarHeight)
         ) {
+            WithVerticalScrollSlop { restoreSlop ->
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -371,6 +372,7 @@ fun NetworkScreen(
                     }
                     .padding(bottom = navbarSpace + 16.dp + if (replayBar) 76.dp else 0.dp)
             ) {
+                restoreSlop {
                 TabRowWithContour(
                     tabs = simLabels,
                     selectedTabIndex = pagerState.targetPage + simOffset,
@@ -388,6 +390,7 @@ fun NetworkScreen(
                     state = pagerState,
                     beyondViewportPageCount = 1,
                     flingBehavior = PagerDefaults.flingBehavior(state = pagerState, snapAnimationSpec = PageSettleSpec),
+                    overscrollEffect = null,
                     verticalAlignment = Alignment.Top,
                     modifier = Modifier.fillMaxWidth().then(pagerHeight?.let { Modifier.height(it) } ?: Modifier)
                 ) { page ->
@@ -436,6 +439,8 @@ fun NetworkScreen(
                 }
                 // Keeps the anchored card in place when the page shrinks near its end.
                 Spacer(Modifier.height(with(density) { anchor.slack.toDp() }))
+                }
+            }
             }
         }
 
@@ -769,6 +774,7 @@ private fun FieldPages(pages: List<@Composable () -> Unit>) {
         state = state,
         beyondViewportPageCount = pages.size,
         flingBehavior = PagerDefaults.flingBehavior(state = state, snapAnimationSpec = PageSettleSpec),
+        overscrollEffect = null,
         verticalAlignment = Alignment.Top
     ) { pages[it]() }
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.Center) {

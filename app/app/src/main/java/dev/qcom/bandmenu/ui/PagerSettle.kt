@@ -1,15 +1,20 @@
 package dev.qcom.bandmenu.ui
 
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.calculateTargetValue
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -34,8 +39,41 @@ internal val PageSettleSpec = spring<Float>(
 
 private const val PagerOffBoundaryThreshold = 0.001f
 private const val IdleSettleDelayMs = 50L
+private const val VerticalScrollSlopFactor = 1.5f
 
-/** Target page when settling an off-boundary pager from a child fling. */
+/**
+ * Raises `touchSlop` for a vertically scrollable container inside a horizontal
+ * pager so slightly diagonal horizontal swipes (30–50°, which Compose 1.11's
+ * 30° angle check otherwise hands to vertical scroll) are claimed by the pager
+ * instead of bouncing the page vertically. Call `restoreBaseSlop { ... }`
+ * around children so inner pagers and tap targets keep the system touch slop.
+ */
+@Composable
+internal fun WithVerticalScrollSlop(
+    factor: Float = VerticalScrollSlopFactor,
+    content: @Composable (restoreBaseSlop: @Composable (@Composable () -> Unit) -> Unit) -> Unit
+) {
+    val base = LocalViewConfiguration.current
+    val verticalConfig = remember(base, factor) {
+        object : ViewConfiguration by base {
+            override val touchSlop: Float get() = base.touchSlop * factor
+        }
+    }
+    CompositionLocalProvider(LocalViewConfiguration provides verticalConfig) {
+        content { inner ->
+            CompositionLocalProvider(LocalViewConfiguration provides base, content = inner)
+        }
+    }
+}
+
+/**
+ * Target page when settling an off-boundary pager from a child fling.
+ *
+ * Uses [projectedDeltaPages] (from spline decay of the release velocity divided
+ * by page size) so a deliberate swipe dragged 30–48% across the screen and
+ * released at a moderate velocity advances naturally, matching Compose's own
+ * `SnapFlingBehavior`, instead of snapping back below a hard 400 dp/s cutoff.
+ */
 internal fun pagerSettleTarget(
     currentPage: Int,
     offsetFraction: Float,
@@ -43,22 +81,29 @@ internal fun pagerSettleTarget(
     velocityX: Float,
     velocityY: Float,
     thresholdPx: Float,
-    isLtr: Boolean
+    isLtr: Boolean,
+    projectedDeltaPages: Float = 0f
 ): Int {
     if (pageCount <= 1) return 0
     val position = currentPage + offsetFraction
     // Off a page boundary this pager was dragged sideways, so it settles
     // whatever the release: a thumb lifting on a slight vertical arc
     // (|vx| < |vy|) used to leave it between pages. Only a mostly horizontal
-    // release picks the direction.
+    // release picks the direction or projects forward.
     val horizontal = abs(velocityX) >= abs(velocityY)
     // Finger moving toward the start of the layout = next page.
     val towardNext = if (isLtr) -velocityX else velocityX
-    return when {
+    val rawTarget = when {
         horizontal && towardNext > thresholdPx -> ceil(position)
         horizontal && towardNext < -thresholdPx -> floor(position)
+        horizontal -> {
+            val projected = (position + projectedDeltaPages)
+                .coerceIn(floor(position), ceil(position))
+            round(projected)
+        }
         else -> round(position)
-    }.toInt().coerceIn(0, pageCount - 1)
+    }
+    return rawTarget.toInt().coerceIn(0, pageCount - 1)
 }
 
 /**
@@ -73,12 +118,20 @@ internal fun pagerSettleTarget(
 internal fun rememberSettleAfterChildFling(pagerState: PagerState): NestedScrollConnection {
     val density = LocalDensity.current
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
-    return remember(pagerState, density, isLtr) {
+    val decaySpec = rememberSplineBasedDecay<Float>()
+    return remember(pagerState, density, isLtr, decaySpec) {
         object : NestedScrollConnection {
             override suspend fun onPreFling(available: Velocity): Velocity {
                 val offset = pagerState.currentPageOffsetFraction
                 if (abs(offset) < PagerOffBoundaryThreshold) return Velocity.Zero
                 val threshold = with(density) { SettleVelocityThreshold.toPx() }
+                val towardNext = if (isLtr) -available.x else available.x
+                val pageSizePx = pagerState.layoutInfo.pageSize + pagerState.layoutInfo.pageSpacing
+                val projectedDeltaPages = if (pageSizePx > 0) {
+                    decaySpec.calculateTargetValue(0f, towardNext) / pageSizePx
+                } else {
+                    0f
+                }
                 val target = pagerSettleTarget(
                     currentPage = pagerState.currentPage,
                     offsetFraction = offset,
@@ -86,7 +139,8 @@ internal fun rememberSettleAfterChildFling(pagerState: PagerState): NestedScroll
                     velocityX = available.x,
                     velocityY = available.y,
                     thresholdPx = threshold,
-                    isLtr = isLtr
+                    isLtr = isLtr,
+                    projectedDeltaPages = projectedDeltaPages
                 )
                 // Run the settle here, not in a separate coroutine: the child's
                 // fling carries on only after it (with horizontal velocity taken).
