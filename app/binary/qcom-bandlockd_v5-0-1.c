@@ -447,6 +447,15 @@
  *   (0x02) and the card status TLV (0x10: card/app states, session
  *   indexes, AIDs) before returning it. A frame that fails validation is
  *   not returned at all.
+ *
+ * v5.0.1 -- Rebind monitoring NAS sockets after SIM/session changes:
+ *   When a SIM (e.g. SIM 2) is disabled and re-enabled while the daemon stays
+ *   running, a long-lived monitoring socket (mon_fd[1]) bound via
+ *   QMI_NAS_BIND_SUBSCRIPTION_REQ can fall back to the primary subscription
+ *   and keep returning SIM 1's operator/cell data for SIM 2. Close the cached
+ *   monitoring sockets on client disconnect, on uim_card_status (called on
+ *   init, resume, and pull-to-refresh), and for the target SIM on sim_set so
+ *   the next nas_read reopens and rebinds cleanly.
  */
 
 typedef unsigned char u8;
@@ -539,7 +548,7 @@ enum { AF_UNIX=1,AF_QIPCRTR=42,SOCK_STREAM=1,SOCK_DGRAM=2,SOL_SOCKET=1,SO_RCVTIM
 #define NR_CELL_MULTI_PCI_MAX 64u  /* cap on multi-PCI SET request PCI list, matches qcom-cell-lock-test.c's own cap */
 #define NR_CELL_GNB_MAX 32u        /* cap on gNodeB allow-list SET/GET entries, matches qcom-cell-lock-test.c's own cap */
 
-#define DAEMON_VERSION "5.0.0"
+#define DAEMON_VERSION "5.0.1"
 
 struct sockaddr_qrtr{u16 family,pad;u32 node,port;};
 struct qrtr_ctrl_pkt{u32 command,service,instance,node,port;};
@@ -1073,6 +1082,10 @@ static u32 uim_keep_card_status(u8*f,u32 n){
 
 static int cmd_uim_card_status(struct state*s,char*stage,u32 stage_cap){
  struct sockaddr_qrtr a;struct timeval64 tv;u32 node,port,n=0,t0;s64 fd;int st=NR_ST_TIMEOUT;
+ /* v5.0.1: card status is queried on init, resume, and pull-to-refresh.
+    Drop cached NAS monitoring sockets here so a SIM toggled off and back on
+    while backgrounded cannot keep a stale subscription binding. */
+ mon_close(s,0);mon_close(s,1);
  uim_result.msg=UIM_GET_CARD_STATUS;uim_result.rx_len=0;uim_result.ms=0;uim_result.status=NR_ST_SEND_FAILED;
  if(!discover_service(UIM_SERVICE,&node,&port)){setstatus(s,"UIM discovery failed.");set_stage(stage,stage_cap,"daemon");return 0;}
  fd=sc3(SYS_socket,AF_QIPCRTR,SOCK_DGRAM,0);if(fd<0){setstatus(s,"UIM socket failed.");set_stage(stage,stage_cap,"daemon");return 0;}
@@ -2137,6 +2150,7 @@ static void do_command(struct state*s,const char*req,int*ok,int*did_set,int*shut
  if(eq(cmd,"sim_set")){
   s64 sim;
   if(!json_get_int(req,"sim",&sim)||(sim!=1&&sim!=2)){setstatus(s,"Field 'sim' must be the integer 1 or 2.");set_stage(stage,stage_cap,"bad_request");return;}
+   mon_close(s,(int)sim-1);
    if(!reopen_bound(s,(int)sim)){s->valid=0;setstatus(s,"SIM switch failed.");set_stage(stage,stage_cap,"daemon");return;}
    *ok=query(s);if(!*ok){set_stage(stage,stage_cap,"daemon");return;}
    query_lte_cell_lock(s);
@@ -2451,7 +2465,7 @@ static int run(int argc,char**argv){
   s64 cfd=accept_client(listen_fd,allow_uid);
   if(cfd==-2){elog("qcom-bandlockd: idle timeout (no client for 15 minutes), exiting.\n");break;}
   if(cfd<0)continue;
-  {int r=serve_client(&s,cfd);sc1(SYS_close,cfd);if(r)break;}
+  {int r=serve_client(&s,cfd);sc1(SYS_close,cfd);mon_close(&s,0);mon_close(&s,1);if(r)break;}
  }
  sc1(SYS_close,listen_fd);
  if(s.fd>=0)sc1(SYS_close,s.fd);
