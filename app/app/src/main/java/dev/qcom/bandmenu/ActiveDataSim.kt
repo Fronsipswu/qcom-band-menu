@@ -1,0 +1,88 @@
+package dev.qcom.bandmenu
+
+import android.content.Context
+import android.telephony.SubscriptionManager
+import com.topjohnwu.superuser.Shell
+
+/**
+ * Reads and switches Android's default mobile-data SIM slot (0 = SIM 1, 1 = SIM 2).
+ *
+ * Reading uses public `SubscriptionManager` APIs (no root or phone permission needed).
+ * Switching invokes [DataSimHelper] via `app_process` in a root shell so `ISub` is
+ * called with `MODIFY_PHONE_STATE` and resolved dynamically from `framework.jar`.
+ */
+object ActiveDataSim {
+
+    private const val TAG = "QcomBand"
+
+    /** Broadcast sent by Android when the default data subscription changes. */
+    const val ACTION_DEFAULT_DATA_SUBSCRIPTION_CHANGED =
+        "android.intent.action.ACTION_DEFAULT_DATA_SUBSCRIPTION_CHANGED"
+
+    data class SwitchResult(
+        val ok: Boolean,
+        val subId: Int? = null,
+        val error: String? = null
+    )
+
+    /** Returns 0 (SIM 1), 1 (SIM 2), or null if the default data slot cannot be determined. */
+    fun readActiveDataSlot(): Int? = runCatching {
+        val subId = SubscriptionManager.getDefaultDataSubscriptionId()
+        if (subId == SubscriptionManager.INVALID_SUBSCRIPTION_ID) return null
+        val slot = SubscriptionManager.getSlotIndex(subId)
+        if (slot in 0..1) slot else null
+    }.getOrNull()
+
+    /** Builds the root shell command that runs [DataSimHelper] for [targetSlot]. */
+    internal fun buildSwitchCommand(apkPath: String, targetSlot: Int): String {
+        require(targetSlot in 0..1) { "targetSlot must be 0 or 1, got $targetSlot" }
+        val escapedApk = "'" + apkPath.replace("'", "'\\''") + "'"
+        return "CLASSPATH=$escapedApk /system/bin/app_process /system/bin ${DataSimHelper::class.java.name} $targetSlot"
+    }
+
+    /** Parses the exit code and output streams of [DataSimHelper]. */
+    internal fun parseHelperOutput(
+        exitCode: Int,
+        stdout: List<String>,
+        stderr: List<String>
+    ): SwitchResult {
+        val combined = stdout + stderr
+        val okLine = combined.lastOrNull { it.startsWith(DataSimHelper.OK_PREFIX) }
+        if (exitCode == 0 && okLine != null) {
+            val subId = okLine.removePrefix(DataSimHelper.OK_PREFIX).trim().toIntOrNull()
+            return SwitchResult(ok = true, subId = subId)
+        }
+        val errLine = combined.lastOrNull { it.startsWith(DataSimHelper.ERR_PREFIX) }
+        if (errLine != null) {
+            val msg = errLine.removePrefix(DataSimHelper.ERR_PREFIX).trim()
+                .ifEmpty { "exit code $exitCode" }
+            return SwitchResult(ok = false, error = msg)
+        }
+        val fallback = combined.map { it.trim() }.lastOrNull { it.isNotEmpty() }
+            ?: "exit code $exitCode"
+        return SwitchResult(ok = false, error = fallback)
+    }
+
+    /** Switches default mobile data to [targetSlot] (0 = SIM 1, 1 = SIM 2). Must run off the main thread. */
+    fun switchDataSlot(context: Context, targetSlot: Int): SwitchResult {
+        if (targetSlot !in 0..1) {
+            return SwitchResult(ok = false, error = "invalid slot $targetSlot")
+        }
+        val apkPath = context.applicationInfo.sourceDir
+        if (apkPath.isNullOrBlank()) {
+            return SwitchResult(ok = false, error = "APK path unavailable")
+        }
+        val cmd = buildSwitchCommand(apkPath, targetSlot)
+        AppLog.i(TAG, "ActiveDataSim: switching default data to SIM ${targetSlot + 1}")
+        val stdout = mutableListOf<String>()
+        val stderr = mutableListOf<String>()
+        val res = Shell.cmd(cmd).to(stdout, stderr).exec()
+        val parsed = parseHelperOutput(res.code, stdout, stderr)
+        if (parsed.ok) {
+            AppLog.i(TAG, "ActiveDataSim: switched to SIM ${targetSlot + 1} (subId=${parsed.subId})")
+        } else {
+            AppLog.e(TAG, "ActiveDataSim: switch to SIM ${targetSlot + 1} failed: ${parsed.error}")
+        }
+        return parsed
+    }
+}

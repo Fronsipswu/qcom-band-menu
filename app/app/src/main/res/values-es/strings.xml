@@ -31,6 +31,7 @@
     <string name="bands_hide_nr_mode">Ocultar modo NR</string>
     <string name="bands_hide_usage">Ocultar ajuste de uso</string>
     <string name="bands_hide_quick_select">Ocultar selección rápida</string>
+    <string name="bands_hide_active_slot">Ocultar ranura activa</string>
     <string name="bands_combine_nr">Combinar NR</string>
     <string name="bands_reset_defaults">Restablecer valores de fábrica del hardware</string>
     <string name="bands_apply_description">Aplicar bloqueo de bandas</string>
@@ -39,6 +40,7 @@
     <string name="bands_usage_setting">Ajuste de uso</string>
     <string name="bands_voice_centric">Centrado en voz</string>
     <string name="bands_data_centric">Centrado en datos</string>
+    <string name="bands_active_slot">Ranura activa</string>
     <string name="bands_quick_selections">Selecciones rápidas</string>
     <string name="bands_toggle_groups">Activar/desactivar grupos de bandas</string>
     <string name="bands_auto_all_rats">AUTO (todas las RAT)</string>
@@ -127,6 +129,9 @@
     <string name="msg_reattach_left_detached">Error al reconectar; puede que la red se haya quedado desconectada</string>
     <string name="msg_reattach_recovered">Reconexión recuperada: la conexión se ha completado</string>
     <string name="msg_reattach_complete">Reconexión completada</string>
+    <string name="msg_active_slot_switched">Datos móviles cambiados a SIM %1$s</string>
+    <string name="msg_active_slot_failed">No se ha podido cambiar la ranura activa: %1$s</string>
+    <string name="msg_active_slot_reverted">El sistema ha revertido la ranura activa</string>
     <string name="msg_need_arfcn_scs">Necesario: arfcn scs_khz</string>
     <string name="msg_need_arfcn_pci_scs_band">Necesario: arfcn pci scs_khz band</string>
     <string name="msg_need_arfcn_scs_band_pci">Necesario: arfcn scs_khz band pci...</string>

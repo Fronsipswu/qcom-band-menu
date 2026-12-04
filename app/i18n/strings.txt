@@ -252,6 +252,14 @@ de = Schnellauswahl ausblenden
 ru = Скрыть быстрый выбор
 es = Ocultar selección rápida
 
+[bands.hide_active_slot]
+en = Hide active slot
+th = ซ่อนช่องซิมที่ใช้งาน
+zh = 隐藏活动卡槽
+de = Aktiven Slot ausblenden
+ru = Скрыть активный слот
+es = Ocultar ranura activa
+
 [bands.combine_nr]
 en = Combine NR
 th = รวม NR
@@ -315,6 +323,14 @@ zh = 数据优先
 de = Datenzentriert
 ru = Приоритет данных
 es = Centrado en datos
+
+[bands.active_slot]
+en = Active slot
+th = ช่องซิมที่ใช้งาน
+zh = 活动卡槽
+de = Aktiver Slot
+ru = Активный слот
+es = Ranura activa
 
 [bands.quick_selections]
 en = Quick selections
@@ -1029,6 +1045,30 @@ zh = 重新附着完成
 de = Erneutes Verbinden abgeschlossen
 ru = Переподключение завершено
 es = Reconexión completada
+
+[msg.active_slot_switched]
+en = Active data switched to SIM {sim}
+th = สลับอินเทอร์เน็ตไปยัง SIM {sim} แล้ว
+zh = 已将移动数据切换至 SIM {sim}
+de = Mobile Daten auf SIM {sim} umgeschaltet
+ru = Мобильные данные переключены на SIM {sim}
+es = Datos móviles cambiados a SIM {sim}
+
+[msg.active_slot_failed]
+en = Failed to switch active slot: {error}
+th = สลับช่องซิมที่ใช้งานไม่สำเร็จ: {error}
+zh = 切换活动卡槽失败：{error}
+de = Aktiver Slot konnte nicht gewechselt werden: {error}
+ru = Не удалось переключить активный слот: {error}
+es = No se ha podido cambiar la ranura activa: {error}
+
+[msg.active_slot_reverted]
+en = Active slot was reverted by the system
+th = ระบบเปลี่ยนช่องซิมที่ใช้งานกลับเป็นค่าเดิม
+zh = 系统已恢复原活动卡槽
+de = Aktiver Slot wurde vom System zurückgesetzt
+ru = Система вернула прежний активный слот
+es = El sistema ha revertido la ranura activa
 
 [msg.need_arfcn_scs]
 en = Need: arfcn scs_khz
@@ -1745,6 +1785,62 @@ zh = gNB / 小区
 de = gNB / Zelle
 ru = gNB / Сота
 es = gNB / Celda
+
+[display.ssb_power]
+en = SSB power
+th = กำลังส่ง SSB
+zh = SSB 功率
+de = SSB-Leistung
+ru = Мощность SSB
+es = Potencia SSB
+
+[display.ssb_frequency]
+en = SSB frequency
+th = ความถี่ SSB
+zh = SSB 频率
+de = SSB-Frequenz
+ru = Частота SSB
+es = Frecuencia SSB
+
+[display.tdd_period]
+en = TDD period
+th = คาบ TDD
+zh = TDD 周期
+de = TDD-Periode
+ru = Период TDD
+es = Periodo TDD
+
+[display.tdd_slots]
+en = TDD slots
+th = สล็อต TDD
+zh = TDD 时隙
+de = TDD-Slots
+ru = Слоты TDD
+es = Slots TDD
+
+[display.tdd_symbols]
+en = TDD symbols
+th = สัญลักษณ์ TDD
+zh = TDD 符号
+de = TDD-Symbole
+ru = Символы TDD
+es = Símbolos TDD
+
+[display.tdd_subframes]
+en = TDD subframes
+th = ซับเฟรม TDD
+zh = TDD 子帧
+de = TDD-Subframes
+ru = Субкадры TDD
+es = Subtramas TDD
+
+[display.tdd_special]
+en = TDD special
+th = ซับเฟรมพิเศษ TDD
+zh = TDD 特殊子帧
+de = TDD-Spezial
+ru = Спецсубкадр TDD
+es = Especial TDD
 
 [display.lte_primary]
 en = LTE primary cell

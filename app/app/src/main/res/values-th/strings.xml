@@ -31,6 +31,7 @@
     <string name="bands_hide_nr_mode">ซ่อนโหมด NR</string>
     <string name="bands_hide_usage">ซ่อนการตั้งค่าการใช้งาน</string>
     <string name="bands_hide_quick_select">ซ่อนการเลือกด่วน</string>
+    <string name="bands_hide_active_slot">ซ่อนช่องซิมที่ใช้งาน</string>
     <string name="bands_combine_nr">รวม NR</string>
     <string name="bands_reset_defaults">รีเซ็ตเป็นค่าเริ่มต้นของเครื่อง</string>
     <string name="bands_apply_description">ใช้การล็อกแบนด์</string>
@@ -39,6 +40,7 @@
     <string name="bands_usage_setting">การตั้งค่าการใช้งาน</string>
     <string name="bands_voice_centric">เน้นเสียง</string>
     <string name="bands_data_centric">เน้นข้อมูล</string>
+    <string name="bands_active_slot">ช่องซิมที่ใช้งาน</string>
     <string name="bands_quick_selections">เลือกด่วน</string>
     <string name="bands_toggle_groups">สลับกลุ่มแบนด์</string>
     <string name="bands_auto_all_rats">อัตโนมัติ (ทุก RAT)</string>
@@ -127,6 +129,9 @@
     <string name="msg_reattach_left_detached">เชื่อมต่อใหม่ไม่สำเร็จ เครือข่ายอาจยังถูกตัดการเชื่อมต่ออยู่</string>
     <string name="msg_reattach_recovered">กู้คืนการเชื่อมต่อใหม่แล้ว: เชื่อมต่อสำเร็จ</string>
     <string name="msg_reattach_complete">เชื่อมต่อใหม่เสร็จสิ้น</string>
+    <string name="msg_active_slot_switched">สลับอินเทอร์เน็ตไปยัง SIM %1$s แล้ว</string>
+    <string name="msg_active_slot_failed">สลับช่องซิมที่ใช้งานไม่สำเร็จ: %1$s</string>
+    <string name="msg_active_slot_reverted">ระบบเปลี่ยนช่องซิมที่ใช้งานกลับเป็นค่าเดิม</string>
     <string name="msg_need_arfcn_scs">ต้องใส่: arfcn scs_khz</string>
     <string name="msg_need_arfcn_pci_scs_band">ต้องใส่: arfcn pci scs_khz band</string>
     <string name="msg_need_arfcn_scs_band_pci">ต้องใส่: arfcn scs_khz band pci...</string>

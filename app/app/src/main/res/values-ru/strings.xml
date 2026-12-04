@@ -27,6 +27,7 @@
     <string name="bands_hide_nr_mode">Скрыть режим NR</string>
     <string name="bands_hide_usage">Скрыть настройки приоритета сети</string>
     <string name="bands_hide_quick_select">Скрыть быстрый выбор</string>
+    <string name="bands_hide_active_slot">Скрыть активный слот</string>
     <string name="bands_combine_nr">Объединять NR</string>
     <string name="bands_reset_defaults">Сбросить до аппаратных настроек</string>
     <string name="bands_apply_description">Применить блокировку диапазонов</string>
@@ -35,6 +36,7 @@
     <string name="bands_usage_setting">Приоритет сети</string>
     <string name="bands_voice_centric">Приоритет голоса</string>
     <string name="bands_data_centric">Приоритет данных</string>
+    <string name="bands_active_slot">Активный слот</string>
     <string name="bands_quick_selections">Быстрый выбор</string>
     <string name="bands_toggle_groups">Переключение групп диапазонов</string>
     <string name="bands_auto_all_rats">АВТО (все RAT)</string>
@@ -123,6 +125,9 @@
     <string name="msg_reattach_left_detached">Сбой переподключения; сеть может остаться отключенной</string>
     <string name="msg_reattach_recovered">Переподключение восстановлено: связь установлена</string>
     <string name="msg_reattach_complete">Переподключение завершено</string>
+    <string name="msg_active_slot_switched">Мобильные данные переключены на SIM %1$s</string>
+    <string name="msg_active_slot_failed">Не удалось переключить активный слот: %1$s</string>
+    <string name="msg_active_slot_reverted">Система вернула прежний активный слот</string>
     <string name="msg_need_arfcn_scs">Требуется: arfcn scs_khz</string>
     <string name="msg_need_arfcn_pci_scs_band">Требуется: arfcn pci scs_khz band</string>
     <string name="msg_need_arfcn_scs_band_pci">Требуется: arfcn scs_khz band pci...</string>

@@ -31,6 +31,7 @@
     <string name="bands_hide_nr_mode">Hide NR mode</string>
     <string name="bands_hide_usage">Hide usage setting</string>
     <string name="bands_hide_quick_select">Hide quick select</string>
+    <string name="bands_hide_active_slot">Hide active slot</string>
     <string name="bands_combine_nr">Combine NR</string>
     <string name="bands_reset_defaults">Reset to hardware defaults</string>
     <string name="bands_apply_description">Apply band locks</string>
@@ -39,6 +40,7 @@
     <string name="bands_usage_setting">Usage setting</string>
     <string name="bands_voice_centric">Voice-centric</string>
     <string name="bands_data_centric">Data-centric</string>
+    <string name="bands_active_slot">Active slot</string>
     <string name="bands_quick_selections">Quick selections</string>
     <string name="bands_toggle_groups">Toggle band groups</string>
     <string name="bands_auto_all_rats">AUTO (All RATs)</string>
@@ -127,6 +129,9 @@
     <string name="msg_reattach_left_detached">Re-attach failed; network may be left detached</string>
     <string name="msg_reattach_recovered">Re-attach recovered: attach succeeded</string>
     <string name="msg_reattach_complete">Re-attach complete</string>
+    <string name="msg_active_slot_switched">Active data switched to SIM %1$s</string>
+    <string name="msg_active_slot_failed">Failed to switch active slot: %1$s</string>
+    <string name="msg_active_slot_reverted">Active slot was reverted by the system</string>
     <string name="msg_need_arfcn_scs">Need: arfcn scs_khz</string>
     <string name="msg_need_arfcn_pci_scs_band">Need: arfcn pci scs_khz band</string>
     <string name="msg_need_arfcn_scs_band_pci">Need: arfcn scs_khz band pci...</string>

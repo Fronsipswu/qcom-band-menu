@@ -30,6 +30,7 @@ object BandPreferences {
     private val DEBUG_LOGGING = booleanPreferencesKey("debug_logging")
     private val NR_INDEPENDENT_SUPPORTED = booleanPreferencesKey("nr_independent_supported")
     private val QUICK_SELECT_HIDDEN = booleanPreferencesKey("quick_select_hidden")
+    private val ACTIVE_SLOT_HIDDEN = booleanPreferencesKey("active_slot_hidden")
     private val NR_COMBINED = booleanPreferencesKey("nr_combined")
     private val USAGE_SETTING_HIDDEN = booleanPreferencesKey("usage_setting_hidden")
     private val NR_MODE_HIDDEN = booleanPreferencesKey("nr_mode_hidden")
@@ -196,6 +197,15 @@ object BandPreferences {
 
     suspend fun setQuickSelectHidden(dataStore: DataStore<Preferences>, hidden: Boolean) {
         dataStore.edit { it[QUICK_SELECT_HIDDEN] = hidden }
+    }
+
+    /** Bands page menu: "Hide active slot" (ticked / hidden by default). */
+    fun getActiveSlotHidden(dataStore: DataStore<Preferences>): Flow<Boolean> {
+        return dataStore.data.map { it[ACTIVE_SLOT_HIDDEN] ?: true }.distinctUntilChanged()
+    }
+
+    suspend fun setActiveSlotHidden(dataStore: DataStore<Preferences>, hidden: Boolean) {
+        dataStore.edit { it[ACTIVE_SLOT_HIDDEN] = hidden }
     }
 
     /** The Bands page's "Combine NR": one NR band list instead of NR-SA and

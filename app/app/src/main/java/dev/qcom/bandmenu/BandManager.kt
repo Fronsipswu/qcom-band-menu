@@ -159,6 +159,9 @@ data class ModemState(
     val simOffset: Int get() = if (!sim1Available && sim2Available) 1 else 0
 
     val simPageCount: Int get() = if (simOffset == 1 || !sim2Available) 1 else 2
+
+    /** True only when both SIM slots are active/usable (used to gate the Active data slot switch). */
+    val bothSimsActive: Boolean get() = sim1Available && sim2Available
 }
 
 object BandConstants {

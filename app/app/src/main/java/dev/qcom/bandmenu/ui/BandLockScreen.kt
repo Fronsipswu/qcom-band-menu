@@ -148,6 +148,11 @@ fun BandLockScreen(
     onClearFilter: () -> Unit = {},
     quickSelectHidden: Boolean = false,
     onToggleQuickSelect: () -> Unit = {},
+    activeSlotHidden: Boolean = true,
+    onToggleActiveSlot: () -> Unit = {},
+    activeDataSlot: Int? = null,
+    switchingDataSlot: Boolean = false,
+    onActiveDataSlotChange: (Int) -> Unit = {},
     /** "Combine NR": one NR band list on a modem with separate SA/NSA masks;
      *  Apply sends that list as both masks. */
     nrCombined: Boolean = false,
@@ -289,6 +294,11 @@ fun BandLockScreen(
                                     filter = SimBandFilter.effectiveFilter(bandFilter, hardware, slot),
                                     refreshKey = refreshKey,
                                     showQuickSelect = !quickSelectHidden,
+                                    showActiveSlot = !activeSlotHidden && (modemState?.bothSimsActive == true),
+                                    simLabels = simLabels,
+                                    activeDataSlot = activeDataSlot,
+                                    switchingDataSlot = switchingDataSlot,
+                                    onActiveDataSlotChange = onActiveDataSlotChange,
                                     showUsageSetting = !usageSettingHidden,
                                     showNrMode = !nrModeHidden,
                                     nrModeSettable = nrModeSettable
@@ -362,6 +372,10 @@ fun BandLockScreen(
                         add(DropdownItem(
                             text = stringResource(R.string.bands_hide_quick_select), selected = quickSelectHidden,
                             onClick = onToggleQuickSelect
+                        ))
+                        add(DropdownItem(
+                            text = stringResource(R.string.bands_hide_active_slot), selected = activeSlotHidden,
+                            onClick = onToggleActiveSlot
                         ))
                     }))
                     if (hardware.nr.isNotEmpty() && useIndependentLock) {
@@ -522,6 +536,11 @@ private fun SimBandLockPage(
     filter: SimBandFilter,
     refreshKey: Int,
     showQuickSelect: Boolean,
+    showActiveSlot: Boolean,
+    simLabels: List<String>,
+    activeDataSlot: Int?,
+    switchingDataSlot: Boolean,
+    onActiveDataSlotChange: (Int) -> Unit,
     showUsageSetting: Boolean,
     showNrMode: Boolean,
     nrModeSettable: Boolean
@@ -667,6 +686,26 @@ private fun SimBandLockPage(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(if (usageEnabled) Modifier else Modifier.alpha(0.4f))
+            )
+        }
+
+        if (showActiveSlot) {
+            Spacer(modifier = Modifier.height(12.dp))
+            SmallTitle(stringResource(R.string.bands_active_slot))
+            val activeSlotTabs = if (simLabels.size == 2) simLabels else listOf("SIM 1", "SIM 2")
+            val activeSlotEnabled = activeDataSlot != null && !switchingDataSlot
+            TabRowWithContour(
+                tabs = activeSlotTabs,
+                selectedTabIndex = activeDataSlot ?: 0,
+                onTabSelected = { index ->
+                    if (activeSlotEnabled && index != activeDataSlot) {
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                        onActiveDataSlotChange(index)
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (activeSlotEnabled) Modifier else Modifier.alpha(0.4f))
             )
         }
 

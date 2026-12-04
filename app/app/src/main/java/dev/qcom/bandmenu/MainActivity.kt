@@ -149,6 +149,9 @@ class MainActivity : ComponentActivity() {
                 var nrModeSettable by daemonHolder.nrModeSettable
                 var bandFilter by remember { mutableStateOf(BandFilterState()) }
                 var quickSelectHidden by remember { mutableStateOf(false) }
+                var activeSlotHidden by remember { mutableStateOf(true) }
+                var activeDataSlot by daemonHolder.activeDataSlot
+                var switchingDataSlot by daemonHolder.switchingDataSlot
                 var nrCombined by remember { mutableStateOf(false) }
                 var usageSettingHidden by remember { mutableStateOf(false) }
                 var nrModeHidden by remember { mutableStateOf(false) }
@@ -178,6 +181,12 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(Unit) {
                     BandPreferences.getQuickSelectHidden(bandDataStore).collectLatest { hidden ->
                         quickSelectHidden = hidden
+                    }
+                }
+
+                LaunchedEffect(Unit) {
+                    BandPreferences.getActiveSlotHidden(bandDataStore).collectLatest { hidden ->
+                        activeSlotHidden = hidden
                     }
                 }
 
@@ -433,6 +442,26 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                fun refreshActiveDataSlot() {
+                    activeDataSlot = ActiveDataSim.readActiveDataSlot()
+                }
+                LaunchedEffect(Unit) { refreshActiveDataSlot() }
+                DisposableEffect(Unit) {
+                    val receiver = object : android.content.BroadcastReceiver() {
+                        override fun onReceive(context: android.content.Context?, intent: android.content.Intent?) {
+                            refreshActiveDataSlot()
+                        }
+                    }
+                    val filter = android.content.IntentFilter(ActiveDataSim.ACTION_DEFAULT_DATA_SUBSCRIPTION_CHANGED)
+                    androidx.core.content.ContextCompat.registerReceiver(
+                        this@MainActivity, receiver, filter,
+                        androidx.core.content.ContextCompat.RECEIVER_EXPORTED
+                    )
+                    onDispose {
+                        runCatching { unregisterReceiver(receiver) }
+                    }
+                }
+
                 // Either SIM can be turned off or taken out at any time. Re-read card
                 // status on resume and on every pull-to-refresh. SIM 2: if it became
                 // usable or unusable, init again so its state is (un)loaded and the SIM
@@ -441,6 +470,7 @@ class MainActivity : ComponentActivity() {
                 // changes. One read-only request. Every check reads card status afresh,
                 // so an unreadable status at startup (UNKNOWN) doesn't stop later checks.
                 fun recheckSim2() {
+                    refreshActiveDataSlot()
                     if (modemState == null || isLoading) return
                     scope.launch {
                         val (status1, status) = withContext(Dispatchers.IO) { daemonHolder.networkMonitor.simStatuses() }
@@ -1002,6 +1032,44 @@ class MainActivity : ComponentActivity() {
                         val hidden = !quickSelectHidden
                         quickSelectHidden = hidden
                         scope.launch { BandPreferences.setQuickSelectHidden(bandDataStore, hidden) }
+                    },
+                    activeSlotHidden = activeSlotHidden,
+                    onToggleActiveSlot = {
+                        val hidden = !activeSlotHidden
+                        activeSlotHidden = hidden
+                        scope.launch { BandPreferences.setActiveSlotHidden(bandDataStore, hidden) }
+                    },
+                    activeDataSlot = activeDataSlot,
+                    switchingDataSlot = switchingDataSlot,
+                    onActiveDataSlotChange = dataSlot@{ targetSlot ->
+                        if (switchingDataSlot || targetSlot == activeDataSlot) return@dataSlot
+                        daemonHolder.dataSlotVerifyJob?.cancel()
+                        daemonHolder.dataSlotVerifyJob = null
+                        switchingDataSlot = true
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                ActiveDataSim.switchDataSlot(applicationContext, targetSlot)
+                            }
+                            switchingDataSlot = false
+                            refreshActiveDataSlot()
+                            if (!result.ok) {
+                                snackbarIsError = true
+                                snackbarMessage = getString(R.string.msg_active_slot_failed, result.error ?: "unknown")
+                            } else {
+                                snackbarIsError = false
+                                snackbarMessage = getString(R.string.msg_active_slot_switched, targetSlot + 1)
+                                // Catch OEM frameworks that revert defaultDataSubId a few seconds later.
+                                daemonHolder.dataSlotVerifyJob = scope.launch {
+                                    delay(4000)
+                                    val current = ActiveDataSim.readActiveDataSlot()
+                                    activeDataSlot = current
+                                    if (current != null && current != targetSlot) {
+                                        snackbarIsError = true
+                                        snackbarMessage = getString(R.string.msg_active_slot_reverted)
+                                    }
+                                }
+                            }
+                        }
                     },
                     nrCombined = nrCombined,
                     onToggleNrCombined = {

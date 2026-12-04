@@ -11,6 +11,7 @@ import dev.qcom.bandmenu.network.SimSlotStatus
 import dev.qcom.bandmenu.ui.CellLockResult
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.sync.Mutex
 
 /**
@@ -56,6 +57,10 @@ class DaemonHolder(val daemonManager: DaemonManager, val diagClient: DiagClient,
     val initGeneration = mutableIntStateOf(0)
     val sim2BindRetries = mutableIntStateOf(0)
     val simLabels = mutableStateOf(listOf("SIM 1", "SIM 2"))
+    /** Default mobile-data SIM slot (0 = SIM 1, 1 = SIM 2, null = unknown). */
+    val activeDataSlot = mutableStateOf<Int?>(null)
+    val switchingDataSlot = mutableStateOf(false)
+    var dataSlotVerifyJob: Job? = null
     var loadedSimLabelsKey: Triple<SimSlotStatus, SimSlotStatus, Boolean>? = null
     var initInFlight = false
 
