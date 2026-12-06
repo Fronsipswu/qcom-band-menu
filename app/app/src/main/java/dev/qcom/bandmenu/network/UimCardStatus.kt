@@ -40,7 +40,11 @@ data class UimCardStatus(
             if (app?.state == APP_READY) return SimSlotStatus.ACTIVE
         }
         // Without a ready session, look at the SIM's own slot (SIM n = slot n).
-        val slot = slots.getOrNull(sim - 1) ?: return SimSlotStatus.UNKNOWN
+        // When the modem returned a non-empty slot list that has no slot for this
+        // SIM (e.g. a 1-slot single-SIM device queried for SIM 2), the slot does
+        // not exist -> NO_SIM rather than UNKNOWN, so init skips sim_set(2).
+        val slot = slots.getOrNull(sim - 1)
+            ?: return if (slots.isNotEmpty()) SimSlotStatus.NO_SIM else SimSlotStatus.UNKNOWN
         return when (slot.cardState) {
             CARD_PRESENT -> SimSlotStatus.DISABLED
             CARD_ABSENT, CARD_ERROR -> SimSlotStatus.NO_SIM

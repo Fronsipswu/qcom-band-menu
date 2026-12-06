@@ -350,10 +350,10 @@ class MainActivity : ComponentActivity() {
                                             // marks SIM 2 unavailable instead of failing init, so
                                             // SIM 1 still works. Only a SIM 1 failure is fatal.
                                             // QMI only (no telephony API): UIM card status tells a SIM 2
-                                            // that's turned off or taken out apart from "no service"
-                                            // (both still bind with DSDS on). UNKNOWN (one-slot phone,
-                                            // unreadable) falls back to the bind: with DSDS off or a
-                                            // single SIM, the modem refuses subscription 2.
+                                            // that's turned off, taken out, or absent on a 1-slot phone
+                                            // apart from "no service". UNKNOWN (unreadable card status)
+                                            // falls back to the bind: with DSDS off, the modem refuses
+                                            // subscription 2.
                                             val (sim1Status, sim2Status) = daemonHolder.networkMonitor.simStatuses()
                                             var sim2Available = sim2Status != SimSlotStatus.DISABLED && sim2Status != SimSlotStatus.NO_SIM
                                             var sim2Parsed: DaemonResponse? = null

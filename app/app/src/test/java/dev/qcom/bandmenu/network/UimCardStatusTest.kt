@@ -45,10 +45,15 @@ class UimCardStatusTest {
     }
 
     @Test
-    fun missingTlvAndMissingSlot() {
+    fun missingTlvAndSingleSlot() {
         assertNull(decodeCardStatus(QmiFrame.parseHex("0201002f000700" + "02040000000000")))
-        // Single-slot report: SIM 2 status unknown.
-        val s = decodeCardStatus(frame("0000ffffffffffff" + sim1.replaceRange(0, 2, "01")))!!
-        assertEquals(SimSlotStatus.UNKNOWN, s.statusOf(2))
+        // Single-slot device report: slot 2 doesn't exist -> NO_SIM (so init skips sim_set(2)).
+        val singleSlot = decodeCardStatus(frame("0000ffffffffffff" + sim1.replaceRange(0, 2, "01")))!!
+        assertEquals(SimSlotStatus.ACTIVE, singleSlot.statusOf(1))
+        assertEquals(SimSlotStatus.NO_SIM, singleSlot.statusOf(2))
+        // Empty slot list (e.g. UIM not initialised yet): still UNKNOWN.
+        val emptySlots = decodeCardStatus(frame("ffffffffffffffff00"))!!
+        assertEquals(SimSlotStatus.UNKNOWN, emptySlots.statusOf(1))
+        assertEquals(SimSlotStatus.UNKNOWN, emptySlots.statusOf(2))
     }
 }
