@@ -148,6 +148,10 @@
     <string name="msg_invalid_number">无效数字：%1$s</string>
     <string name="msg_debug_log_saved">调试日志已保存</string>
     <string name="msg_debug_log_save_failed">保存调试日志失败：%1$s</string>
+    <string name="msg_replay_saved">回放日志已保存</string>
+    <string name="msg_replay_empty">没有可保存的回放数据</string>
+    <string name="msg_replay_save_failed">保存回放日志失败：%1$s</string>
+    <string name="msg_replay_load_failed">加载日志失败：%1$s</string>
     <string name="sim_off">已关闭</string>
     <string name="sim_no_sim">无 SIM 卡</string>
     <string name="net_stop_test">停止测试脚本</string>
@@ -156,6 +160,12 @@
     <string name="net_freeze">冻结监控</string>
     <string name="net_enable_diag">启用 DIAG</string>
     <string name="net_enable_replay">启用回放</string>
+    <string name="net_load_logs">加载日志</string>
+    <string name="net_save_replay">保存日志</string>
+    <string name="net_save_replay_name">文件名</string>
+    <string name="net_load_logs_empty">QBM/replay 中没有已保存的日志</string>
+    <string name="net_load_logs_browse">浏览</string>
+    <string name="net_replaying_log">正在回放 %1$s</string>
     <string name="net_keep_screen_on">保持屏幕常亮</string>
     <string name="net_hide_serving">隐藏服务小区</string>
     <string name="net_hide_throughput">隐藏吞吐</string>

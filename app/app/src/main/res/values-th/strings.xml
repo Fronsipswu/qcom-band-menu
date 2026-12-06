@@ -148,6 +148,10 @@
     <string name="msg_invalid_number">ตัวเลขไม่ถูกต้อง: %1$s</string>
     <string name="msg_debug_log_saved">บันทึกไฟล์ดีบักแล้ว</string>
     <string name="msg_debug_log_save_failed">บันทึกไฟล์ดีบักไม่สำเร็จ: %1$s</string>
+    <string name="msg_replay_saved">บันทึกการเล่นซ้ำแล้ว</string>
+    <string name="msg_replay_empty">ไม่มีข้อมูลการเล่นซ้ำให้บันทึก</string>
+    <string name="msg_replay_save_failed">บันทึกการเล่นซ้ำไม่สำเร็จ: %1$s</string>
+    <string name="msg_replay_load_failed">โหลดไฟล์บันทึกไม่สำเร็จ: %1$s</string>
     <string name="sim_off">ปิดอยู่</string>
     <string name="sim_no_sim">ไม่มีซิม</string>
     <string name="net_stop_test">หยุดสคริปต์ทดสอบ</string>
@@ -156,6 +160,12 @@
     <string name="net_freeze">หยุดการตรวจสอบชั่วคราว</string>
     <string name="net_enable_diag">เปิด DIAG</string>
     <string name="net_enable_replay">เปิดการเล่นซ้ำ</string>
+    <string name="net_load_logs">โหลดบันทึก</string>
+    <string name="net_save_replay">บันทึกไฟล์</string>
+    <string name="net_save_replay_name">ชื่อไฟล์</string>
+    <string name="net_load_logs_empty">ไม่มีไฟล์บันทึกใน QBM/replay</string>
+    <string name="net_load_logs_browse">เรียกดู</string>
+    <string name="net_replaying_log">กำลังเล่นซ้ำ %1$s</string>
     <string name="net_keep_screen_on">คงหน้าจอให้เปิดอยู่</string>
     <string name="net_hide_serving">ซ่อนเซลล์ที่ให้บริการ</string>
     <string name="net_hide_throughput">ซ่อนอัตราการส่งข้อมูล</string>

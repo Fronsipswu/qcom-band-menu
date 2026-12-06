@@ -148,6 +148,10 @@
     <string name="msg_invalid_number">Número no válido: %1$s</string>
     <string name="msg_debug_log_saved">Registro de depuración guardado</string>
     <string name="msg_debug_log_save_failed">Error al guardar el registro de depuración: %1$s</string>
+    <string name="msg_replay_saved">Grabación guardada</string>
+    <string name="msg_replay_empty">No hay datos de grabación para guardar</string>
+    <string name="msg_replay_save_failed">Error al guardar la grabación: %1$s</string>
+    <string name="msg_replay_load_failed">Error al cargar el registro: %1$s</string>
     <string name="sim_off">Desactivada</string>
     <string name="sim_no_sim">Sin SIM</string>
     <string name="net_stop_test">Detener el script de prueba</string>
@@ -156,6 +160,12 @@
     <string name="net_freeze">Congelar la monitorización</string>
     <string name="net_enable_diag">Activar DIAG</string>
     <string name="net_enable_replay">Activar la grabación</string>
+    <string name="net_load_logs">Cargar registros</string>
+    <string name="net_save_replay">Guardar registros</string>
+    <string name="net_save_replay_name">Nombre del archivo</string>
+    <string name="net_load_logs_empty">No hay registros guardados en QBM/replay</string>
+    <string name="net_load_logs_browse">Explorar</string>
+    <string name="net_replaying_log">Reproduciendo %1$s</string>
     <string name="net_keep_screen_on">Mantener la pantalla encendida</string>
     <string name="net_hide_serving">Ocultar celda de servicio</string>
     <string name="net_hide_throughput">Ocultar velocidad</string>

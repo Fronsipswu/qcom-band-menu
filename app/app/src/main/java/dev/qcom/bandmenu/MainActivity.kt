@@ -1476,6 +1476,11 @@ class MainActivity : ComponentActivity() {
                     snackbarIsError = snackbarIsError,
                     snackbarIsWarning = snackbarIsWarning,
                     onSnackbarShown = { snackbarMessage = null; snackbarIsWarning = false },
+                    onNetworkMessage = { msg, isError ->
+                        snackbarIsError = isError
+                        snackbarIsWarning = false
+                        snackbarMessage = msg
+                    },
                     navbarHidden = navbarHidden,
                     onNavbarHiddenToggle = { hidden ->
                         navbarHidden = hidden

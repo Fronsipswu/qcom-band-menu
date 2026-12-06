@@ -144,6 +144,10 @@
     <string name="msg_invalid_number">Неверное число: %1$s</string>
     <string name="msg_debug_log_saved">Журнал отладки сохранён</string>
     <string name="msg_debug_log_save_failed">Не удалось сохранить журнал отладки: %1$s</string>
+    <string name="msg_replay_saved">Повтор сохранён</string>
+    <string name="msg_replay_empty">Нет данных повтора для сохранения</string>
+    <string name="msg_replay_save_failed">Не удалось сохранить повтор: %1$s</string>
+    <string name="msg_replay_load_failed">Не удалось загрузить журнал: %1$s</string>
     <string name="sim_off">Выкл.</string>
     <string name="sim_no_sim">Нет SIM</string>
     <string name="net_stop_test">Остановить тестовый скрипт</string>
@@ -152,6 +156,12 @@
     <string name="net_freeze">Заморозить мониторинг</string>
     <string name="net_enable_diag">Включить DIAG</string>
     <string name="net_enable_replay">Включить повтор</string>
+    <string name="net_load_logs">Загрузить журналы</string>
+    <string name="net_save_replay">Сохранить журналы</string>
+    <string name="net_save_replay_name">Имя файла</string>
+    <string name="net_load_logs_empty">Нет сохранённых журналов в QBM/replay</string>
+    <string name="net_load_logs_browse">Обзор</string>
+    <string name="net_replaying_log">Воспроизведение %1$s</string>
     <string name="net_keep_screen_on">Не гасить экран</string>
     <string name="net_hide_serving">Скрыть обслуживающую соту</string>
     <string name="net_hide_throughput">Скрыть пропускную способность</string>

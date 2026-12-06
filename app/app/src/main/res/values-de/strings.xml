@@ -148,6 +148,10 @@
     <string name="msg_invalid_number">Ungültige Zahl: %1$s</string>
     <string name="msg_debug_log_saved">Debug-Protokoll gespeichert</string>
     <string name="msg_debug_log_save_failed">Debug-Protokoll konnte nicht gespeichert werden: %1$s</string>
+    <string name="msg_replay_saved">Wiedergabe gespeichert</string>
+    <string name="msg_replay_empty">Keine Wiedergabedaten zum Speichern</string>
+    <string name="msg_replay_save_failed">Wiedergabe konnte nicht gespeichert werden: %1$s</string>
+    <string name="msg_replay_load_failed">Protokoll konnte nicht geladen werden: %1$s</string>
     <string name="sim_off">Aus</string>
     <string name="sim_no_sim">Keine SIM</string>
     <string name="net_stop_test">Testskript stoppen</string>
@@ -156,6 +160,12 @@
     <string name="net_freeze">Überwachung einfrieren</string>
     <string name="net_enable_diag">DIAG aktivieren</string>
     <string name="net_enable_replay">Wiedergabe aktivieren</string>
+    <string name="net_load_logs">Protokolle laden</string>
+    <string name="net_save_replay">Protokolle speichern</string>
+    <string name="net_save_replay_name">Dateiname</string>
+    <string name="net_load_logs_empty">Keine gespeicherten Protokolle in QBM/replay</string>
+    <string name="net_load_logs_browse">Durchsuchen</string>
+    <string name="net_replaying_log">Wiedergabe: %1$s</string>
     <string name="net_keep_screen_on">Bildschirm eingeschaltet lassen</string>
     <string name="net_hide_serving">Versorgende Zelle ausblenden</string>
     <string name="net_hide_throughput">Durchsatz ausblenden</string>

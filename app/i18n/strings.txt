@@ -1198,6 +1198,38 @@ de = Debug-Protokoll konnte nicht gespeichert werden: {error}
 ru = Не удалось сохранить журнал отладки: {error}
 es = Error al guardar el registro de depuración: {error}
 
+[msg.replay_saved]
+en = Replay saved
+th = บันทึกการเล่นซ้ำแล้ว
+zh = 回放日志已保存
+de = Wiedergabe gespeichert
+ru = Повтор сохранён
+es = Grabación guardada
+
+[msg.replay_empty]
+en = No replay data to save
+th = ไม่มีข้อมูลการเล่นซ้ำให้บันทึก
+zh = 没有可保存的回放数据
+de = Keine Wiedergabedaten zum Speichern
+ru = Нет данных повтора для сохранения
+es = No hay datos de grabación para guardar
+
+[msg.replay_save_failed]
+en = Failed to save replay: {error}
+th = บันทึกการเล่นซ้ำไม่สำเร็จ: {error}
+zh = 保存回放日志失败：{error}
+de = Wiedergabe konnte nicht gespeichert werden: {error}
+ru = Не удалось сохранить повтор: {error}
+es = Error al guardar la grabación: {error}
+
+[msg.replay_load_failed]
+en = Failed to load log: {error}
+th = โหลดไฟล์บันทึกไม่สำเร็จ: {error}
+zh = 加载日志失败：{error}
+de = Protokoll konnte nicht geladen werden: {error}
+ru = Не удалось загрузить журнал: {error}
+es = Error al cargar el registro: {error}
+
 [sim.off]
 en = Off
 th = ปิดอยู่
@@ -1263,6 +1295,54 @@ zh = 启用回放
 de = Wiedergabe aktivieren
 ru = Включить повтор
 es = Activar la grabación
+
+[net.load_logs]
+en = Load logs
+th = โหลดบันทึก
+zh = 加载日志
+de = Protokolle laden
+ru = Загрузить журналы
+es = Cargar registros
+
+[net.save_replay]
+en = Save logs
+th = บันทึกไฟล์
+zh = 保存日志
+de = Protokolle speichern
+ru = Сохранить журналы
+es = Guardar registros
+
+[net.save_replay_name]
+en = File name
+th = ชื่อไฟล์
+zh = 文件名
+de = Dateiname
+ru = Имя файла
+es = Nombre del archivo
+
+[net.load_logs_empty]
+en = No saved logs in QBM/replay
+th = ไม่มีไฟล์บันทึกใน QBM/replay
+zh = QBM/replay 中没有已保存的日志
+de = Keine gespeicherten Protokolle in QBM/replay
+ru = Нет сохранённых журналов в QBM/replay
+es = No hay registros guardados en QBM/replay
+
+[net.load_logs_browse]
+en = Browse
+th = เรียกดู
+zh = 浏览
+de = Durchsuchen
+ru = Обзор
+es = Explorar
+
+[net.replaying_log]
+en = Replaying {name}
+th = กำลังเล่นซ้ำ {name}
+zh = 正在回放 {name}
+de = Wiedergabe: {name}
+ru = Воспроизведение {name}
+es = Reproduciendo {name}
 
 [net.keep_screen_on]
 en = Keep screen on

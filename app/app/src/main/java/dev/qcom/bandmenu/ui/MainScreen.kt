@@ -52,6 +52,8 @@ fun MainScreen(
     onNetworkRefresh: () -> Unit = {},
     /** Network page menu: replay on or off (persisted by the caller). */
     onReplayToggle: (Boolean) -> Unit = {},
+    /** Network page snackbar message (text, isError). */
+    onNetworkMessage: (String, Boolean) -> Unit = { _, _ -> },
     /** Network page menu: DIAG on or off (persisted by the caller). */
     onDiagToggle: (Boolean) -> Unit = {},
     /** Network page menu: serving-cell cards hidden (persisted by the caller). */
@@ -211,6 +213,7 @@ fun MainScreen(
                             gnbBitsSim1 = gnbBitsSim1,
                             gnbBitsSim2 = gnbBitsSim2,
                             onGnbBitsCycle = onGnbBitsCycle,
+                            onShowMessage = onNetworkMessage,
                             backdrop = backdrop
                         )
                         1 -> BandLockScreen(

@@ -148,6 +148,10 @@
     <string name="msg_invalid_number">Invalid number: %1$s</string>
     <string name="msg_debug_log_saved">Debug log saved</string>
     <string name="msg_debug_log_save_failed">Failed to save debug log: %1$s</string>
+    <string name="msg_replay_saved">Replay saved</string>
+    <string name="msg_replay_empty">No replay data to save</string>
+    <string name="msg_replay_save_failed">Failed to save replay: %1$s</string>
+    <string name="msg_replay_load_failed">Failed to load log: %1$s</string>
     <string name="sim_off">Off</string>
     <string name="sim_no_sim">No SIM</string>
     <string name="net_stop_test">Stop test script</string>
@@ -156,6 +160,12 @@
     <string name="net_freeze">Freeze monitoring</string>
     <string name="net_enable_diag">Enable DIAG</string>
     <string name="net_enable_replay">Enable replay</string>
+    <string name="net_load_logs">Load logs</string>
+    <string name="net_save_replay">Save logs</string>
+    <string name="net_save_replay_name">File name</string>
+    <string name="net_load_logs_empty">No saved logs in QBM/replay</string>
+    <string name="net_load_logs_browse">Browse</string>
+    <string name="net_replaying_log">Replaying %1$s</string>
     <string name="net_keep_screen_on">Keep screen on</string>
     <string name="net_hide_serving">Hide serving cell</string>
     <string name="net_hide_throughput">Hide throughput</string>

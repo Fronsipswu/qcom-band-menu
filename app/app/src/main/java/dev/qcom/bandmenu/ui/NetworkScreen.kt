@@ -1,5 +1,8 @@
 package dev.qcom.bandmenu.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.provider.OpenableColumns
 import androidx.compose.ui.res.stringResource
 import dev.qcom.bandmenu.AppTheme
 import dev.qcom.bandmenu.R
@@ -174,6 +177,7 @@ fun NetworkScreen(
     gnbBitsSim1: Int = 22,
     gnbBitsSim2: Int = 22,
     onGnbBitsCycle: (Int) -> Unit = {},
+    onShowMessage: (String, Boolean) -> Unit = { _, _ -> },
     backdrop: Backdrop? = null
 ) {
     val context = LocalContext.current
@@ -185,12 +189,12 @@ fun NetworkScreen(
     val test = remember { TrafficTest.get(context) }
     val testConfig by test.config.collectAsState()
     val testRun by test.run.collectAsState()
-    // The test script's status line below the title, only while there is one
-    // (a run, or the reason it stopped): otherwise the bar is as tall as the
-    // other pages'. It opens and closes smoothly and the page's top follows,
-    // so the tab row and the refresh indicator are never covered. One line of
-    // the subtitle style: a longer status is cut off, never taller.
-    val status = testStatus(testRun)
+    // The test script's status line below the title, or the loaded replay log
+    // name ("Replaying <file.csv>"), only while active: otherwise the bar is as
+    // tall as the other pages'. It opens and closes smoothly and the page's top
+    // follows, so the tab row and the refresh indicator are never covered.
+    var loadedReplay by remember { mutableStateOf<dev.qcom.bandmenu.network.LoadedReplay?>(null) }
+    val status = loadedReplay?.let { stringResource(R.string.net_replaying_log, it.fileName) } ?: testStatus(testRun)
     val statusMeasurer = rememberTextMeasurer()
     val body2 = MiuixTheme.textStyles.body2
     val statusLineHeight = with(density) {
@@ -199,6 +203,7 @@ fun NetworkScreen(
     val statusHeight by animateDpAsState(if (status.isNotEmpty()) statusLineHeight else 0.dp, label = "testStatus")
     val topBarHeight = topBarInset + TopAppBarDefaults.CollapsedHeight + statusHeight
     var showTestSetup by remember { mutableStateOf(false) }
+    var showSaveReplay by remember { mutableStateOf(false) }
 
     // Replay of the recorded rounds while frozen: the slider picks the sample
     // shown in place of the live reading; unfreezing drops it. Touching or
@@ -212,6 +217,9 @@ fun NetworkScreen(
     LaunchedEffect(state.frozen, state.sim, state.replayEnabled) {
         replayPlaying = false
         replayWindowStart = null
+        if (!state.frozen) {
+            loadedReplay = null
+        }
         if (!state.frozen || !state.replayEnabled) { replay = null; return@LaunchedEffect }
         val sim = state.sim
         val opened = withContext(Dispatchers.IO) {
@@ -225,14 +233,17 @@ fun NetworkScreen(
             }
         }
         replay = opened
-        replayPos = ((opened?.size ?: 1) - 1).coerceAtLeast(0)
+        if (loadedReplay == null) {
+            replayPos = ((opened?.size ?: 1) - 1).coerceAtLeast(0)
+        }
     }
     LaunchedEffect(replayPlaying) {
         while (replayPlaying) {
-            val r = replay ?: break
-            if (replayPos >= r.size - 1) break
+            val total = loadedReplay?.size ?: replay?.size ?: break
+            if (replayPos >= total - 1) break
             delay(1000)
-            replayPos = (replayPos + 1).coerceAtMost((replay?.size ?: 1) - 1)
+            val curTotal = loadedReplay?.size ?: replay?.size ?: 1
+            replayPos = (replayPos + 1).coerceAtMost(curTotal - 1)
         }
         replayPlaying = false
     }
@@ -279,9 +290,54 @@ fun NetworkScreen(
         val t = state.snapshot?.takenAtElapsedMs ?: return@LaunchedEffect
         if (state.frozen && r.size > 0 && t > r.elapsedAt(r.size - 1)) extendReplay(toEnd = true)
     }
-    val replayBar = state.frozen && state.replayEnabled && (replay?.size ?: 0) >= 2
-    val replayRound = remember(replay, replayPos, replayBar) {
-        if (replayBar) replay?.round(replayPos) else null
+    val replaySize = loadedReplay?.size ?: replay?.size ?: 0
+    val replayBar = (loadedReplay != null && replaySize >= 2) ||
+        (loadedReplay == null && state.frozen && state.replayEnabled && replaySize >= 2)
+    val loadedRow = remember(loadedReplay, replayPos) {
+        val lr = loadedReplay ?: return@remember null
+        if (lr.size == 0) null else lr.row(replayPos.coerceIn(0, lr.size - 1))
+    }
+    val replayRound = remember(replay, replayPos, replayBar, loadedReplay) {
+        if (loadedReplay == null && replayBar) replay?.round(replayPos) else null
+    }
+    val loadLogLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        replayScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                try {
+                    var displayName: String? = null
+                    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) displayName = c.getString(0)
+                    }
+                    val name = displayName?.takeIf { it.isNotBlank() }
+                        ?: uri.lastPathSegment?.substringAfterLast('/')
+                        ?: "replay.csv"
+                    val csvText = context.contentResolver.openInputStream(uri)?.use { ins ->
+                        ins.readBytes().toString(Charsets.UTF_8)
+                    } ?: throw java.io.IOException("Could not open file")
+                    val wallOffsetMs = System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime()
+                    Result.success(dev.qcom.bandmenu.network.ReplayCsvImporter.import(csvText, name, wallOffsetMs))
+                } catch (e: Exception) {
+                    dev.qcom.bandmenu.AppLog.e("NetworkScreen", "Load replay CSV failed", e)
+                    Result.failure(e)
+                }
+            }
+            res.fold(
+                onSuccess = { imported ->
+                    replayPlaying = false
+                    replayWindowStart = null
+                    loadedReplay = imported
+                    replayPos = 0
+                    if (!state.frozen) monitor.setFrozen(true)
+                },
+                onFailure = { e ->
+                    onShowMessage(
+                        context.getString(R.string.msg_replay_load_failed, e.message ?: e.javaClass.simpleName),
+                        true
+                    )
+                }
+            )
+        }
     }
 
     LaunchedEffect(isActive) { monitor.setVisible(NetworkMonitor.OWNER_NETWORK, isActive) }
@@ -403,7 +459,9 @@ fun NetworkScreen(
                     val sim = page + 1 + simOffset
                     // Only the selected SIM is polled; the other page shows
                     // that SIM's own last reading (or a spinner), never this one's.
-                    val pageState = if (sim == state.sim && replayRound != null)
+                    val pageState = if (sim == state.sim && loadedRow != null)
+                            state.copy(snapshot = loadedRow.snapshot, operatorName = loadedRow.operatorName, error = null)
+                        else if (sim == state.sim && replayRound != null)
                             state.copy(snapshot = replayRound.snapshot(), operatorName = replayRound.operatorName, error = null)
                         else if (sim == state.sim) state
                         else state.copy(sim = sim, snapshot = state.lastBySim[sim]?.snapshot,
@@ -427,32 +485,49 @@ fun NetworkScreen(
                                 // Throughput chart: the replay's window when scrubbing,
                                 // else the live history, around the reading shown.
                                 val center = snap.takenAtElapsedMs
+                                val lr = loadedReplay
                                 val r = replay
-                                val isReplayingPage = sim == state.sim && replayRound != null && r != null
+                                val isLoadedPage = sim == state.sim && loadedRow != null && lr != null
+                                val isReplayingPage = isLoadedPage || (sim == state.sim && replayRound != null && r != null)
                                 val pinnedStart = if (isReplayingPage) replayWindowStart else null
-                                val points = if (isReplayingPage) {
-                                    if (pinnedStart != null) {
+                                val points = when {
+                                    isLoadedPage -> if (pinnedStart != null) {
+                                        remember(lr, pinnedStart) {
+                                            lr.thputBetween(pinnedStart - THPUT_GAP_MS, pinnedStart + THPUT_WINDOW_MS + THPUT_GAP_MS)
+                                        }
+                                    } else {
+                                        remember(lr, center) { lr.thputBetween(center - THPUT_BEFORE_MS, center + THPUT_AFTER_MS) }
+                                    }
+                                    sim == state.sim && replayRound != null && r != null -> if (pinnedStart != null) {
                                         remember(r, pinnedStart) {
                                             r.thputBetween(pinnedStart - THPUT_GAP_MS, pinnedStart + THPUT_WINDOW_MS + THPUT_GAP_MS)
                                         }
                                     } else {
                                         remember(r, center) { r.thputBetween(center - THPUT_BEFORE_MS, center + THPUT_AFTER_MS) }
                                     }
-                                } else state.thputBySim[sim].orEmpty()
-                                val onThputSeek: ((Long, Long) -> Unit)? = if (isReplayingPage) {
-                                    { targetMs, winStart ->
+                                    else -> state.thputBySim[sim].orEmpty()
+                                }
+                                val onThputSeek: ((Long, Long) -> Unit)? = when {
+                                    isLoadedPage -> { targetMs, winStart ->
+                                        replayPlaying = false
+                                        replayWindowStart = winStart
+                                        replayPos = lr.nearestIndexAt(targetMs)
+                                    }
+                                    sim == state.sim && replayRound != null && r != null -> { targetMs, winStart ->
                                         replayPlaying = false
                                         replayWindowStart = winStart
                                         replayPos = r.nearestIndexAt(targetMs)
                                     }
-                                } else null
+                                    else -> null
+                                }
                                 val pageGnbBits = if (sim == 2) gnbBitsSim2 else gnbBitsSim1
                                 androidx.compose.runtime.CompositionLocalProvider(
-                                    LocalSnapSignalBars provides (sim == state.sim && replayRound != null)
+                                    LocalSnapSignalBars provides isReplayingPage
                                 ) {
                                     NetworkContent(snap, pageState, servingHidden, if (thputHidden) emptyList() else points,
                                         endcSeparate, pageGnbBits, anchor.takeIf { page == pagerState.currentPage },
-                                        uplinkHidden = uplinkHidden, thputWindowStart = pinnedStart, onThputSeek = onThputSeek)
+                                        uplinkHidden = uplinkHidden, thputWindowStart = pinnedStart, onThputSeek = onThputSeek,
+                                        forceDiagCards = isLoadedPage)
                                 }
                             }
                         }
@@ -465,8 +540,8 @@ fun NetworkScreen(
             }
         }
 
-        // The test script's status line is blue while it runs.
-        val testColor = if (testRun.running) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary
+        // The test script's status line (or loaded replay log) is blue while active.
+        val testColor = if (loadedReplay != null || testRun.running) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary
         val statusContent: @Composable () -> Unit = {
             Box(Modifier.fillMaxWidth().height(statusHeight).clipToBounds(), contentAlignment = Alignment.Center) {
                 if (status.isNotEmpty()) Text(status, Modifier.padding(horizontal = 16.dp),
@@ -486,16 +561,20 @@ fun NetworkScreen(
             SmallTopAppBar(title = stringResource(R.string.nav_network), bottomContent = statusContent)
         }
         if (replayBar) {
-            val r = replay!!
+            val lr = loadedReplay
+            val barSize = lr?.size ?: replay!!.size
+            val barPos = replayPos.coerceIn(0, barSize - 1)
+            val barElapsedMs = lr?.elapsedAt(barPos) ?: replay!!.elapsedAt(barPos)
             ReplayBar(
-                size = r.size, pos = replayPos, elapsedMs = r.elapsedAt(replayPos.coerceIn(0, r.size - 1)),
+                size = barSize, pos = barPos, elapsedMs = barElapsedMs,
+                wallTimeMs = lr?.wallTimeAt(barPos),
                 playing = replayPlaying,
-                onPos = { replayPlaying = false; replayWindowStart = null; replayPos = it.coerceIn(0, r.size - 1) },
-                onDragStart = { extendReplay() },
+                onPos = { replayPlaying = false; replayWindowStart = null; replayPos = it.coerceIn(0, barSize - 1) },
+                onDragStart = { if (lr == null) extendReplay() },
                 onPlay = {
                     haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                     if (replayPlaying) replayPlaying = false
-                    else { replayWindowStart = null; if (replayPos >= r.size - 1) replayPos = 0; replayPlaying = true }
+                    else { replayWindowStart = null; if (replayPos >= barSize - 1) replayPos = 0; replayPlaying = true }
                 },
                 modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp).padding(bottom = floatingControlBottom(12.dp))
             )
@@ -520,6 +599,74 @@ fun NetworkScreen(
             onDismiss = { showTestSetup = false },
             onSave = { test.save(it); showTestSetup = false }
         )
+        val activeSim = (pagerState.targetPage + simOffset + 1).coerceIn(1, 2)
+        val activeGnbBits = if (activeSim == 2) gnbBitsSim2 else gnbBitsSim1
+        SaveReplayDialog(
+            show = showSaveReplay,
+            onDismiss = { showSaveReplay = false },
+            onSave = { rawName, saveNdjson, saveCsv ->
+                showSaveReplay = false
+                if (!saveNdjson && !saveCsv) return@SaveReplayDialog
+                val sim = activeSim
+                val gnbBits = activeGnbBits
+                replayScope.launch {
+                    val baseName = dev.qcom.bandmenu.network.ReplayCsvExporter.normalizeBaseName(rawName)
+                    val res = withContext(Dispatchers.IO) {
+                        try {
+                            val session = monitor.openReplay(sim)
+                            if (session == null || session.size == 0) {
+                                return@withContext Result.failure<List<String>>(IllegalStateException("empty"))
+                            }
+                            val wallOffsetMs = System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime()
+                            val saved = ArrayList<String>(2)
+                            if (saveNdjson) {
+                                val fileName = "$baseName.ndjson"
+                                val ndjson = dev.qcom.bandmenu.network.ReplayCsvExporter.exportNdjson(session, wallOffsetMs)
+                                dev.qcom.bandmenu.QbmStorage.saveBytes(
+                                    context = context,
+                                    subDir = dev.qcom.bandmenu.QbmStorage.REPLAY_DIR,
+                                    fileName = fileName,
+                                    bytes = ndjson.toByteArray(Charsets.UTF_8),
+                                    mimeType = "application/x-ndjson"
+                                )
+                                saved += dev.qcom.bandmenu.QbmStorage.displayPath(dev.qcom.bandmenu.QbmStorage.REPLAY_DIR, fileName)
+                            }
+                            if (saveCsv) {
+                                val fileName = "$baseName.csv"
+                                val csv = dev.qcom.bandmenu.network.ReplayCsvExporter.export(session, wallOffsetMs, gnbBits)
+                                dev.qcom.bandmenu.QbmStorage.saveBytes(
+                                    context = context,
+                                    subDir = dev.qcom.bandmenu.QbmStorage.REPLAY_DIR,
+                                    fileName = fileName,
+                                    bytes = csv.toByteArray(Charsets.UTF_8),
+                                    mimeType = "text/csv"
+                                )
+                                saved += dev.qcom.bandmenu.QbmStorage.displayPath(dev.qcom.bandmenu.QbmStorage.REPLAY_DIR, fileName)
+                            }
+                            Result.success(saved)
+                        } catch (e: Exception) {
+                            dev.qcom.bandmenu.AppLog.e("NetworkScreen", "Save replay failed", e)
+                            Result.failure(e)
+                        }
+                    }
+                    res.fold(
+                        onSuccess = { paths ->
+                            val summary = paths.joinToString(", ")
+                            dev.qcom.bandmenu.AppLog.i("NetworkScreen", "Replay saved to $summary")
+                            onShowMessage("${context.getString(R.string.msg_replay_saved)}: $summary", false)
+                        },
+                        onFailure = { e ->
+                            val msg = if (e is IllegalStateException && e.message == "empty") {
+                                context.getString(R.string.msg_replay_empty)
+                            } else {
+                                context.getString(R.string.msg_replay_save_failed, e.message ?: e.javaClass.simpleName)
+                            }
+                            onShowMessage(msg, true)
+                        }
+                    )
+                }
+            }
+        )
         // Padlock (freeze), then the menu.
         Row(
             modifier = Modifier.align(Alignment.TopEnd).padding(top = topBarInset + 8.dp, end = 8.dp),
@@ -537,25 +684,33 @@ fun NetworkScreen(
                     tint = if (state.frozen) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onBackground
                 )
             }
-            val activeSim = (pagerState.targetPage + simOffset + 1).coerceIn(1, 2)
-            val activeGnbBits = if (activeSim == 2) gnbBitsSim2 else gnbBitsSim1
             WindowIconDropdownMenu(
-                // Features, then what the page shows (a divider between).
+                // Features, logs, then what the page shows (dividers between).
                 entries = listOf(
                     DropdownEntry(items = listOf(
                         DropdownItem(
                             text = stringResource(R.string.net_enable_diag), selected = state.diagEnabled,
                             onClick = { onDiagToggle(!state.diagEnabled) }
                         ),
-                        DropdownItem(
-                            text = stringResource(R.string.net_enable_replay), selected = state.replayEnabled,
-                            onClick = { onReplayToggle(!state.replayEnabled) }
-                        ),
                         DropdownItem(text = stringResource(R.string.test_title), onClick = { showTestSetup = true }),
                         DropdownItem(
                             text = stringResource(R.string.net_keep_screen_on), selected = keepScreenOn,
                             onClick = { onKeepScreenOnToggle(!keepScreenOn) }
                         )
+                    )),
+                    DropdownEntry(items = listOfNotNull(
+                        DropdownItem(
+                            text = stringResource(R.string.net_enable_replay), selected = state.replayEnabled,
+                            onClick = { onReplayToggle(!state.replayEnabled) }
+                        ),
+                        DropdownItem(
+                            text = stringResource(R.string.net_load_logs),
+                            onClick = { loadLogLauncher.launch(arrayOf("*/*")) }
+                        ),
+                        if (state.replayEnabled) DropdownItem(
+                            text = stringResource(R.string.net_save_replay),
+                            onClick = { showSaveReplay = true }
+                        ) else null
                     )),
                     DropdownEntry(items = listOf(
                         DropdownItem(
@@ -592,7 +747,8 @@ fun NetworkScreen(
 @Composable
 private fun ReplayBar(
     size: Int, pos: Int, elapsedMs: Long, playing: Boolean,
-    onPos: (Int) -> Unit, onPlay: () -> Unit, onDragStart: () -> Unit, modifier: Modifier = Modifier
+    onPos: (Int) -> Unit, onPlay: () -> Unit, onDragStart: () -> Unit,
+    modifier: Modifier = Modifier, wallTimeMs: Long? = null
 ) {
     // Same shade as the signal-bar track on a card, so the bar stands out over cards behind it.
     val bg = MiuixTheme.colorScheme.onBackground.copy(alpha = 0.08f).compositeOver(MiuixTheme.colorScheme.surfaceContainer)
@@ -609,7 +765,7 @@ private fun ReplayBar(
                     tint = if (playing) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onBackground)
             }
             // The sample's clock time, shown above the thumb while it's held.
-            val wall = System.currentTimeMillis() - (android.os.SystemClock.elapsedRealtime() - elapsedMs)
+            val wall = wallTimeMs ?: (System.currentTimeMillis() - (android.os.SystemClock.elapsedRealtime() - elapsedMs))
             val bubble = remember(wall / 1000) { timeFormat.format(java.util.Date(wall)) }
             ScrubSlider(
                 value = pos, max = size - 1, onValue = onPos,
@@ -643,12 +799,12 @@ private fun testStatus(r: TrafficTest.Run): String {
 private fun NetworkContent(
     snap: NetworkSnapshot, state: NetworkMonitor.State, servingHidden: Boolean, thput: List<ThputPoint>,
     endcSeparate: Boolean = true, gnbBits: Int = 22, anchor: ScrollAnchor? = null, uplinkHidden: Boolean = false,
-    thputWindowStart: Long? = null, onThputSeek: ((Long, Long) -> Unit)? = null
+    thputWindowStart: Long? = null, onThputSeek: ((Long, Long) -> Unit)? = null, forceDiagCards: Boolean = false
 ) {
     val p = "${snap.sim}:"
     // While the Uplink card shows, the tables leave out PHY UL and the
     // antenna card its TX power: the card has both, per carrier.
-    val uplink = if (state.diagEnabled && snap.mode != ServiceMode.WCDMA && !uplinkHidden) uplinkCarriers(snap) else emptyList()
+    val uplink = if ((state.diagEnabled || forceDiagCards) && snap.mode != ServiceMode.WCDMA && !uplinkHidden) uplinkCarriers(snap) else emptyList()
     val uplinkShown = uplink.isNotEmpty()
     // The summary and the serving cell (the LTE MCG in NSA) share one card;
     // any further cell (the NR SCG in NSA) keeps its own card below. The menu
@@ -675,7 +831,7 @@ private fun NetworkContent(
     }
     state.diagError?.let { NoticeCard(if (state.diagEnabled) stringResource(R.string.net_diag_read_failed, it) else stringResource(R.string.net_diag_stopped, it)) }
     // DIAG only: QMI has no throughput (hidden on WCDMA).
-    if (state.diagEnabled && thput.isNotEmpty() && snap.mode != ServiceMode.WCDMA) {
+    if ((state.diagEnabled || forceDiagCards) && thput.isNotEmpty() && snap.mode != ServiceMode.WCDMA) {
         Column(Modifier.scrollAnchor(anchor, "${p}thput")) {
             ThroughputCard(thput, snap.takenAtElapsedMs, windowStartMs = thputWindowStart, onSeek = onThputSeek)
         }

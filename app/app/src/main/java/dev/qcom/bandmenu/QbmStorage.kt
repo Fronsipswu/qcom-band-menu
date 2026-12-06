@@ -100,6 +100,69 @@ object QbmStorage {
         return targetFile
     }
 
+    /**
+     * Lists file names in `<storage root>/QBM/<subDir>` matching [extension]
+     * (case-insensitive), newest first. Returns empty list when the folder does
+     * not exist or cannot be read.
+     */
+    fun listFiles(subDir: String, extension: String = ".csv"): List<String> {
+        validateSubDir(subDir)
+        val targetDir = dir(subDir)
+        val direct = try {
+            targetDir.listFiles()
+                ?.filter { it.isFile && it.name.endsWith(extension, ignoreCase = true) }
+                ?.sortedByDescending { it.lastModified() }
+                ?.map { it.name }
+        } catch (_: Exception) {
+            null
+        }
+        if (direct != null) return direct
+
+        val shell = Shell.getShell()
+        if (!shell.isRoot) return emptyList()
+        val dirQuoted = shellQuote(targetDir.absolutePath)
+        val res = Shell.cmd("ls -1t $dirQuoted 2>/dev/null").exec()
+        if (!res.isSuccess) return emptyList()
+        return res.out
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.contains("/") && it.endsWith(extension, ignoreCase = true) }
+    }
+
+    /**
+     * Reads `<storage root>/QBM/<subDir>/<fileName>` directly or through root
+     * shell fallback. Throws [IOException] on failure.
+     */
+    fun readBytes(context: Context, subDir: String, fileName: String): ByteArray {
+        validateSubDir(subDir)
+        validateFileName(fileName)
+        val targetFile = File(dir(subDir), fileName)
+        try {
+            if (targetFile.isFile && targetFile.canRead()) {
+                return targetFile.readBytes()
+            }
+        } catch (_: Exception) {
+            // Fall through to root shell.
+        }
+
+        val tmp = File(context.cacheDir, "qbm-import-${System.nanoTime()}.tmp")
+        try {
+            val shell = Shell.getShell()
+            if (!shell.isRoot) {
+                throw IOException("Root access not available")
+            }
+            val srcQuoted = shellQuote(targetFile.absolutePath)
+            val dstQuoted = shellQuote(tmp.absolutePath)
+            val res = Shell.cmd("cp $srcQuoted $dstQuoted && chmod 644 $dstQuoted").exec()
+            if (!res.isSuccess) {
+                val err = (res.err + res.out).joinToString(" ").trim()
+                throw IOException(err.ifEmpty { "exit ${res.code}" })
+            }
+            return tmp.readBytes()
+        } finally {
+            tmp.delete()
+        }
+    }
+
     internal fun validateSubDir(subDir: String) {
         require(subDir.isNotBlank() && !subDir.startsWith("/") && !subDir.contains("..")) {
             "Invalid subDir: $subDir"
