@@ -1320,6 +1320,14 @@ de = Dateiname
 ru = Имя файла
 es = Nombre del archivo
 
+[net.save_replay_compress]
+en = Compress
+th = บีบอัด
+zh = 压缩
+de = Komprimieren
+ru = Сжать
+es = Comprimir
+
 [net.load_logs_empty]
 en = No saved logs in QBM/replay
 th = ไม่มีไฟล์บันทึกใน QBM/replay

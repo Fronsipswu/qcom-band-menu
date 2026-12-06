@@ -163,6 +163,7 @@
     <string name="net_load_logs">Load logs</string>
     <string name="net_save_replay">Save logs</string>
     <string name="net_save_replay_name">File name</string>
+    <string name="net_save_replay_compress">Compress</string>
     <string name="net_load_logs_empty">No saved logs in QBM/replay</string>
     <string name="net_load_logs_browse">Browse</string>
     <string name="net_replaying_log">Replaying %1$s</string>

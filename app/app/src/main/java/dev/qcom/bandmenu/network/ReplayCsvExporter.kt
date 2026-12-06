@@ -1,9 +1,13 @@
 package dev.qcom.bandmenu.network
 
+import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.zip.Deflater
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 /**
  * Exports a [ReplaySession] as an RFC 4180 CSV table (one row per recorded
@@ -82,7 +86,7 @@ object ReplayCsvExporter {
             .replace("..", "_")
             .replace(UNSAFE_FILE_CHARS, "_")
             .trim('.', ' ')
-        for (ext in listOf(".ndjson", ".jsonl", ".csv")) {
+        for (ext in listOf(".ndjson", ".jsonl", ".csv", ".zip")) {
             if (cleaned.endsWith(ext, ignoreCase = true)) {
                 cleaned = cleaned.dropLast(ext.length).trimEnd('.', ' ')
                 break
@@ -110,6 +114,20 @@ object ReplayCsvExporter {
             sb.append(session.rawLineAt(i)).append('\n')
         }
         return sb.toString()
+    }
+
+    /** Packs one or more `(entryName, bytes)` files into a DEFLATE level-9 ZIP archive. */
+    fun exportZip(entries: List<Pair<String, ByteArray>>): ByteArray {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zos ->
+            zos.setLevel(Deflater.BEST_COMPRESSION)
+            for ((name, data) in entries) {
+                zos.putNextEntry(ZipEntry(name))
+                zos.write(data)
+                zos.closeEntry()
+            }
+        }
+        return out.toByteArray()
     }
 
     /**

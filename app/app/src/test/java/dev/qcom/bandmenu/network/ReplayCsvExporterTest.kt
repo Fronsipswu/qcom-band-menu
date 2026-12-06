@@ -14,6 +14,7 @@ class ReplayCsvExporterTest {
     fun normalizeFileNameSanitizesAndAddsCsvExtension() {
         assertEquals("drive-test", ReplayCsvExporter.normalizeBaseName("drive-test.ndjson", "fallback"))
         assertEquals("drive-test", ReplayCsvExporter.normalizeBaseName("drive-test.csv", "fallback"))
+        assertEquals("drive-test", ReplayCsvExporter.normalizeBaseName("drive-test.zip", "fallback"))
         assertEquals("drive-test.csv", ReplayCsvExporter.normalizeFileName("drive-test", "fallback"))
         assertEquals("drive-test.csv", ReplayCsvExporter.normalizeFileName("drive-test.csv", "fallback"))
         assertEquals("drive-test.csv", ReplayCsvExporter.normalizeFileName("drive-test.CSV", "fallback"))
@@ -121,5 +122,38 @@ class ReplayCsvExporterTest {
         val pts = loaded.thputBetween(loaded.elapsedAt(0) - 1000L, loaded.elapsedAt(1) + 1000L)
         assertEquals(2, pts.size)
         assertEquals(350.25, pts[0].mbps, 0.001)
+    }
+
+    @Test
+    fun zipArchiveBundlesNdjsonAndCsvAndPrefersNdjsonOnLoad() {
+        val keys = listOf(NetworkReads.SYS, NetworkReads.SIG, NetworkReads.LOC)
+        val reads = JSONArray()
+            .put(JSONObject().put("status", "timeout").put("rx", ""))
+            .put(JSONObject().put("status", "timeout").put("rx", ""))
+            .put(JSONObject().put("status", "timeout").put("rx", ""))
+        val diagJson = JSONObject()
+            .put("ms", 1000)
+            .put("carriers", JSONArray().put(JSONObject().put("slot", 0).put("mbps_sched", 55.0).put("ul_mbps", 12.0)))
+        val line1 = ReplayFormat.encode(1, 10_000L, 100, "AIS", emptySet(), keys, reads, diagJson)
+        val session = ReplaySession(listOf(ReplaySession.Entry(10_000L, line1.toByteArray(Charsets.UTF_8))))
+
+        val wallOffset = 1_700_000_000_000L
+        val ndjsonBytes = ReplayCsvExporter.exportNdjson(session, wallOffset).toByteArray(Charsets.UTF_8)
+        val csvBytes = ReplayCsvExporter.export(session, wallOffset, timeZone = TimeZone.getTimeZone("UTC")).toByteArray(Charsets.UTF_8)
+
+        // 1. Archive with both CSV (first) and NDJSON (second): loader must prefer lossless NDJSON.
+        val bothZip = ReplayCsvExporter.exportZip(listOf("log.csv" to csvBytes, "log.ndjson" to ndjsonBytes))
+        val loadedBoth = ReplayCsvImporter.importBytes(bothZip, "log.zip", wallOffsetMs = 0L, timeZone = TimeZone.getTimeZone("UTC"))
+        assertEquals("log.zip", loadedBoth.fileName)
+        assertEquals(1, loadedBoth.size)
+        assertEquals(session.round(0)!!.snapshot(), loadedBoth.row(0)!!.snapshot)
+        assertEquals(wallOffset + 10_000L, loadedBoth.wallTimeAt(0))
+
+        // 2. Archive with CSV only: still loads cleanly.
+        val csvOnlyZip = ReplayCsvExporter.exportZip(listOf("log.csv" to csvBytes))
+        val loadedCsv = ReplayCsvImporter.importBytes(csvOnlyZip, "only-csv.zip", wallOffsetMs = 0L, timeZone = TimeZone.getTimeZone("UTC"))
+        assertEquals("only-csv.zip", loadedCsv.fileName)
+        assertEquals(1, loadedCsv.size)
+        assertEquals(55.0, loadedCsv.thputBetween(loadedCsv.elapsedAt(0) - 1000L, loadedCsv.elapsedAt(0) + 1000L)[0].mbps, 0.001)
     }
 }

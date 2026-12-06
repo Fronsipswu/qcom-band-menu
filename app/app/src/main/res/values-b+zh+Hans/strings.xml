@@ -163,6 +163,7 @@
     <string name="net_load_logs">加载日志</string>
     <string name="net_save_replay">保存日志</string>
     <string name="net_save_replay_name">文件名</string>
+    <string name="net_save_replay_compress">压缩</string>
     <string name="net_load_logs_empty">QBM/replay 中没有已保存的日志</string>
     <string name="net_load_logs_browse">浏览</string>
     <string name="net_replaying_log">正在回放 %1$s</string>

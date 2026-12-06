@@ -1,9 +1,12 @@
 package dev.qcom.bandmenu.network
 
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
+import java.util.zip.ZipInputStream
 
 /** One row from a loaded replay CSV file, ready for the Network page UI. */
 class LoadedReplayRow(
@@ -82,6 +85,78 @@ object ReplayCsvImporter {
     private val CA_TOKEN = Regex("""^([^(]+)(?:\(([0-9.]+)MHz\))?$""")
     private val LTE_COL_INDEX = Regex("""^LTE(\d+)_Role$""")
     private val NR_COL_INDEX = Regex("""^NR(\d+)_Role$""")
+    private const val MAX_EXTRACTED_BYTES = 128 * 1024 * 1024
+
+    /**
+     * Loads a saved replay from raw bytes: auto-detects ZIP archives (preferring
+     * an embedded `.ndjson` over `.csv` when both are packed together), plain
+     * NDJSON, or plain CSV.
+     */
+    fun importBytes(
+        bytes: ByteArray,
+        fileName: String,
+        wallOffsetMs: Long,
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): LoadedReplay {
+        if (isZip(bytes)) {
+            return importZip(bytes, fileName, wallOffsetMs, timeZone)
+        }
+        return import(bytes.toString(Charsets.UTF_8), fileName, wallOffsetMs, timeZone)
+    }
+
+    private fun isZip(bytes: ByteArray): Boolean =
+        bytes.size >= 4 &&
+            bytes[0] == 0x50.toByte() &&
+            bytes[1] == 0x4B.toByte() &&
+            (bytes[2] == 0x03.toByte() || bytes[2] == 0x05.toByte())
+
+    private fun importZip(
+        bytes: ByteArray,
+        fileName: String,
+        wallOffsetMs: Long,
+        timeZone: TimeZone
+    ): LoadedReplay {
+        var ndjsonText: String? = null
+        var csvText: String? = null
+        ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
+            while (true) {
+                val entry = zis.nextEntry ?: break
+                val name = entry.name
+                if (!entry.isDirectory && !name.startsWith("__MACOSX/")) {
+                    val lower = name.lowercase(Locale.US)
+                    val isNdjson = lower.endsWith(".ndjson") || lower.endsWith(".jsonl") || lower.endsWith(".json")
+                    val isCsv = lower.endsWith(".csv")
+                    if (isNdjson && ndjsonText == null) {
+                        ndjsonText = readBoundedUtf8(zis)
+                        zis.closeEntry()
+                        break // NDJSON is lossless; no need to extract CSV too.
+                    } else if (isCsv && csvText == null) {
+                        csvText = readBoundedUtf8(zis)
+                    }
+                }
+                zis.closeEntry()
+            }
+        }
+        val text = ndjsonText ?: csvText
+            ?: throw IllegalArgumentException("ZIP archive contains no .ndjson or .csv replay")
+        return import(text, fileName, wallOffsetMs, timeZone)
+    }
+
+    private fun readBoundedUtf8(zis: ZipInputStream): String {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val n = zis.read(buf)
+            if (n <= 0) break
+            total += n
+            if (total > MAX_EXTRACTED_BYTES) {
+                throw IllegalArgumentException("Replay entry exceeds maximum size")
+            }
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray().toString(Charsets.UTF_8)
+    }
 
     fun import(
         csvText: String,

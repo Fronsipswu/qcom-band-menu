@@ -159,6 +159,7 @@
     <string name="net_load_logs">Загрузить журналы</string>
     <string name="net_save_replay">Сохранить журналы</string>
     <string name="net_save_replay_name">Имя файла</string>
+    <string name="net_save_replay_compress">Сжать</string>
     <string name="net_load_logs_empty">Нет сохранённых журналов в QBM/replay</string>
     <string name="net_load_logs_browse">Обзор</string>
     <string name="net_replaying_log">Воспроизведение %1$s</string>

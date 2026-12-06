@@ -163,6 +163,7 @@
     <string name="net_load_logs">โหลดบันทึก</string>
     <string name="net_save_replay">บันทึกไฟล์</string>
     <string name="net_save_replay_name">ชื่อไฟล์</string>
+    <string name="net_save_replay_compress">บีบอัด</string>
     <string name="net_load_logs_empty">ไม่มีไฟล์บันทึกใน QBM/replay</string>
     <string name="net_load_logs_browse">เรียกดู</string>
     <string name="net_replaying_log">กำลังเล่นซ้ำ %1$s</string>

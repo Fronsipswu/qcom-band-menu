@@ -163,6 +163,7 @@
     <string name="net_load_logs">Protokolle laden</string>
     <string name="net_save_replay">Protokolle speichern</string>
     <string name="net_save_replay_name">Dateiname</string>
+    <string name="net_save_replay_compress">Komprimieren</string>
     <string name="net_load_logs_empty">Keine gespeicherten Protokolle in QBM/replay</string>
     <string name="net_load_logs_browse">Durchsuchen</string>
     <string name="net_replaying_log">Wiedergabe: %1$s</string>

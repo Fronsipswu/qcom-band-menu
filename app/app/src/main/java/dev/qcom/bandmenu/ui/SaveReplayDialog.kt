@@ -1,6 +1,8 @@
 package dev.qcom.bandmenu.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,15 +40,17 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
 
 /** Prompt to name the exported replay log and pick save format(s) under `QBM/replay/`. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SaveReplayDialog(
     show: Boolean,
     onDismiss: () -> Unit,
-    onSave: (name: String, saveNdjson: Boolean, saveCsv: Boolean) -> Unit
+    onSave: (name: String, saveNdjson: Boolean, saveCsv: Boolean, compress: Boolean) -> Unit
 ) {
     var name by remember(show) { mutableStateOf(ReplayCsvExporter.defaultBaseName()) }
     var saveNdjson by remember(show) { mutableStateOf(true) }
     var saveCsv by remember(show) { mutableStateOf(false) }
+    var compress by remember(show) { mutableStateOf(true) }
 
     WindowDialog(
         show = show,
@@ -62,19 +66,24 @@ fun SaveReplayDialog(
         TextField(
             value = name,
             onValueChange = { name = it },
-            label = if (saveNdjson) "replay.ndjson" else "replay.csv",
+            label = when {
+                compress -> "replay.zip"
+                saveNdjson -> "replay.ndjson"
+                else -> "replay.csv"
+            },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done)
         )
         Spacer(Modifier.height(12.dp))
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             FormatCheckbox("NDJSON", saveNdjson) { saveNdjson = !saveNdjson }
             FormatCheckbox("CSV", saveCsv) { saveCsv = !saveCsv }
+            FormatCheckbox(stringResource(R.string.net_save_replay_compress), compress) { compress = !compress }
         }
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -85,7 +94,7 @@ fun SaveReplayDialog(
             )
             TextButton(
                 text = stringResource(R.string.common_save),
-                onClick = { onSave(name, saveNdjson, saveCsv) },
+                onClick = { onSave(name, saveNdjson, saveCsv, compress) },
                 enabled = saveNdjson || saveCsv,
                 modifier = Modifier.weight(1f),
                 colors = ButtonDefaults.textButtonColorsPrimary()

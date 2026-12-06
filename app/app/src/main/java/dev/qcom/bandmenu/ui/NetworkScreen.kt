@@ -312,11 +312,11 @@ fun NetworkScreen(
                     val name = displayName?.takeIf { it.isNotBlank() }
                         ?: uri.lastPathSegment?.substringAfterLast('/')
                         ?: "replay.csv"
-                    val csvText = context.contentResolver.openInputStream(uri)?.use { ins ->
-                        ins.readBytes().toString(Charsets.UTF_8)
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { ins ->
+                        ins.readBytes()
                     } ?: throw java.io.IOException("Could not open file")
                     val wallOffsetMs = System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime()
-                    Result.success(dev.qcom.bandmenu.network.ReplayCsvImporter.import(csvText, name, wallOffsetMs))
+                    Result.success(dev.qcom.bandmenu.network.ReplayCsvImporter.importBytes(bytes, name, wallOffsetMs))
                 } catch (e: Exception) {
                     dev.qcom.bandmenu.AppLog.e("NetworkScreen", "Load replay CSV failed", e)
                     Result.failure(e)
@@ -604,7 +604,7 @@ fun NetworkScreen(
         SaveReplayDialog(
             show = showSaveReplay,
             onDismiss = { showSaveReplay = false },
-            onSave = { rawName, saveNdjson, saveCsv ->
+            onSave = { rawName, saveNdjson, saveCsv, compress ->
                 showSaveReplay = false
                 if (!saveNdjson && !saveCsv) return@SaveReplayDialog
                 val sim = activeSim
@@ -619,29 +619,51 @@ fun NetworkScreen(
                             }
                             val wallOffsetMs = System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime()
                             val saved = ArrayList<String>(2)
-                            if (saveNdjson) {
-                                val fileName = "$baseName.ndjson"
-                                val ndjson = dev.qcom.bandmenu.network.ReplayCsvExporter.exportNdjson(session, wallOffsetMs)
+                            if (compress) {
+                                val entries = ArrayList<Pair<String, ByteArray>>(2)
+                                if (saveNdjson) {
+                                    val ndjson = dev.qcom.bandmenu.network.ReplayCsvExporter.exportNdjson(session, wallOffsetMs)
+                                    entries += "$baseName.ndjson" to ndjson.toByteArray(Charsets.UTF_8)
+                                }
+                                if (saveCsv) {
+                                    val csv = dev.qcom.bandmenu.network.ReplayCsvExporter.export(session, wallOffsetMs, gnbBits)
+                                    entries += "$baseName.csv" to csv.toByteArray(Charsets.UTF_8)
+                                }
+                                val zipBytes = dev.qcom.bandmenu.network.ReplayCsvExporter.exportZip(entries)
+                                val zipName = "$baseName.zip"
                                 dev.qcom.bandmenu.QbmStorage.saveBytes(
                                     context = context,
                                     subDir = dev.qcom.bandmenu.QbmStorage.REPLAY_DIR,
-                                    fileName = fileName,
-                                    bytes = ndjson.toByteArray(Charsets.UTF_8),
-                                    mimeType = "application/x-ndjson"
+                                    fileName = zipName,
+                                    bytes = zipBytes,
+                                    mimeType = "application/zip"
                                 )
-                                saved += dev.qcom.bandmenu.QbmStorage.displayPath(dev.qcom.bandmenu.QbmStorage.REPLAY_DIR, fileName)
-                            }
-                            if (saveCsv) {
-                                val fileName = "$baseName.csv"
-                                val csv = dev.qcom.bandmenu.network.ReplayCsvExporter.export(session, wallOffsetMs, gnbBits)
-                                dev.qcom.bandmenu.QbmStorage.saveBytes(
-                                    context = context,
-                                    subDir = dev.qcom.bandmenu.QbmStorage.REPLAY_DIR,
-                                    fileName = fileName,
-                                    bytes = csv.toByteArray(Charsets.UTF_8),
-                                    mimeType = "text/csv"
-                                )
-                                saved += dev.qcom.bandmenu.QbmStorage.displayPath(dev.qcom.bandmenu.QbmStorage.REPLAY_DIR, fileName)
+                                saved += dev.qcom.bandmenu.QbmStorage.displayPath(dev.qcom.bandmenu.QbmStorage.REPLAY_DIR, zipName)
+                            } else {
+                                if (saveNdjson) {
+                                    val fileName = "$baseName.ndjson"
+                                    val ndjson = dev.qcom.bandmenu.network.ReplayCsvExporter.exportNdjson(session, wallOffsetMs)
+                                    dev.qcom.bandmenu.QbmStorage.saveBytes(
+                                        context = context,
+                                        subDir = dev.qcom.bandmenu.QbmStorage.REPLAY_DIR,
+                                        fileName = fileName,
+                                        bytes = ndjson.toByteArray(Charsets.UTF_8),
+                                        mimeType = "application/x-ndjson"
+                                    )
+                                    saved += dev.qcom.bandmenu.QbmStorage.displayPath(dev.qcom.bandmenu.QbmStorage.REPLAY_DIR, fileName)
+                                }
+                                if (saveCsv) {
+                                    val fileName = "$baseName.csv"
+                                    val csv = dev.qcom.bandmenu.network.ReplayCsvExporter.export(session, wallOffsetMs, gnbBits)
+                                    dev.qcom.bandmenu.QbmStorage.saveBytes(
+                                        context = context,
+                                        subDir = dev.qcom.bandmenu.QbmStorage.REPLAY_DIR,
+                                        fileName = fileName,
+                                        bytes = csv.toByteArray(Charsets.UTF_8),
+                                        mimeType = "text/csv"
+                                    )
+                                    saved += dev.qcom.bandmenu.QbmStorage.displayPath(dev.qcom.bandmenu.QbmStorage.REPLAY_DIR, fileName)
+                                }
                             }
                             Result.success(saved)
                         } catch (e: Exception) {
