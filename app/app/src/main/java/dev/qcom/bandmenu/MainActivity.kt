@@ -1508,7 +1508,45 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onSaveDebugLog = {
-                        saveDebugLogLauncher.launch(DebugLogExporter.defaultFileName())
+                        scope.launch {
+                            val fileName = DebugLogExporter.defaultFileName()
+                            val outcome = withContext(Dispatchers.IO) {
+                                try {
+                                    val report = DebugLogExporter.build(
+                                        context = applicationContext,
+                                        daemonManager = daemonManager,
+                                        networkMonitor = daemonHolder.networkMonitor,
+                                        diagClient = daemonHolder.diagClient,
+                                        modemState = modemState,
+                                        earfcnOnlyLocks = earfcnOnlyLocks,
+                                        activeDataSlot = activeDataSlot
+                                    )
+                                    QbmStorage.saveBytes(
+                                        context = applicationContext,
+                                        subDir = QbmStorage.DEBUG_DIR,
+                                        fileName = fileName,
+                                        bytes = report.toByteArray(Charsets.UTF_8),
+                                        mimeType = "text/plain"
+                                    )
+                                    Result.success(QbmStorage.displayPath(QbmStorage.DEBUG_DIR, fileName))
+                                } catch (e: Exception) {
+                                    AppLog.e(TAG, "Save debug log to QBM/Debug failed", e)
+                                    Result.failure(e)
+                                }
+                            }
+                            outcome.fold(
+                                onSuccess = { relPath ->
+                                    AppLog.i(TAG, "Debug log saved to $relPath")
+                                    snackbarIsError = false
+                                    snackbarIsWarning = false
+                                    snackbarMessage = "${getString(R.string.msg_debug_log_saved)}: $relPath"
+                                },
+                                onFailure = {
+                                    // Fall back to the system document picker if root/storage isn't available.
+                                    saveDebugLogLauncher.launch(fileName)
+                                }
+                            )
+                        }
                     }
                 )
                 }
