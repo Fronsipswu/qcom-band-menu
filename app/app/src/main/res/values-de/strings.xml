@@ -32,6 +32,7 @@
     <string name="bands_hide_nr_mode">NR-Modus ausblenden</string>
     <string name="bands_hide_usage">Nutzungseinstellung ausblenden</string>
     <string name="bands_hide_quick_select">Schnellauswahl ausblenden</string>
+    <string name="bands_hide_sim_toggle">SIMs ausblenden</string>
     <string name="bands_hide_active_slot">Aktiven Slot ausblenden</string>
     <string name="bands_combine_nr">NR zusammenfassen</string>
     <string name="bands_reset_defaults">Auf Hardware-Standard zurücksetzen</string>
@@ -41,6 +42,9 @@
     <string name="bands_usage_setting">Nutzungseinstellung</string>
     <string name="bands_voice_centric">Sprachzentriert</string>
     <string name="bands_data_centric">Datenzentriert</string>
+    <string name="bands_sims">SIMs</string>
+    <string name="bands_sim1">SIM 1</string>
+    <string name="bands_sim2">SIM 2</string>
     <string name="bands_active_slot">Aktiver Slot</string>
     <string name="bands_quick_selections">Schnellauswahl</string>
     <string name="bands_toggle_groups">Bandgruppen umschalten</string>
@@ -133,6 +137,8 @@
     <string name="msg_active_slot_switched">Mobile Daten auf SIM %1$s umgeschaltet</string>
     <string name="msg_active_slot_failed">Aktiver Slot konnte nicht gewechselt werden: %1$s</string>
     <string name="msg_active_slot_reverted">Aktiver Slot wurde vom System zurückgesetzt</string>
+    <string name="msg_sim_power_updated">SIM-Einstellungen übernommen</string>
+    <string name="msg_sim_power_failed">SIM-Status konnte nicht geändert werden: %1$s</string>
     <string name="msg_need_arfcn_scs">Erforderlich: arfcn scs_khz</string>
     <string name="msg_need_arfcn_pci_scs_band">Erforderlich: arfcn pci scs_khz band</string>
     <string name="msg_need_arfcn_scs_band_pci">Erforderlich: arfcn scs_khz band pci...</string>

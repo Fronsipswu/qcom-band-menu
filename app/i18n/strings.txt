@@ -260,6 +260,14 @@ de = Schnellauswahl ausblenden
 ru = Скрыть быстрый выбор
 es = Ocultar selección rápida
 
+[bands.hide_sim_toggle]
+en = Hide SIMs
+th = ซ่อนสวิตช์ซิม
+zh = 隐藏 SIM 卡开关
+de = SIMs ausblenden
+ru = Скрыть SIM-карты
+es = Ocultar SIMs
+
 [bands.hide_active_slot]
 en = Hide active slot
 th = ซ่อนช่องซิมที่ใช้งาน
@@ -331,6 +339,30 @@ zh = 数据优先
 de = Datenzentriert
 ru = Приоритет данных
 es = Centrado en datos
+
+[bands.sims]
+en = SIMs
+th = ซิมการ์ด
+zh = SIM 卡
+de = SIMs
+ru = SIM-карты
+es = SIMs
+
+[bands.sim1]
+en = SIM 1
+th = SIM 1
+zh = SIM 1
+de = SIM 1
+ru = SIM 1
+es = SIM 1
+
+[bands.sim2]
+en = SIM 2
+th = SIM 2
+zh = SIM 2
+de = SIM 2
+ru = SIM 2
+es = SIM 2
 
 [bands.active_slot]
 en = Active slot
@@ -1077,6 +1109,22 @@ zh = 系统已恢复原活动卡槽
 de = Aktiver Slot wurde vom System zurückgesetzt
 ru = Система вернула прежний активный слот
 es = El sistema ha revertido la ranura activa
+
+[msg.sim_power_updated]
+en = SIM settings applied
+th = บันทึกการตั้งค่าซิมแล้ว
+zh = 已应用 SIM 卡设置
+de = SIM-Einstellungen übernommen
+ru = Настройки SIM применены
+es = Ajustes de SIM aplicados
+
+[msg.sim_power_failed]
+en = Failed to update SIM: {error}
+th = เปลี่ยนสถานะซิมไม่สำเร็จ: {error}
+zh = 更新 SIM 卡状态失败：{error}
+de = SIM-Status konnte nicht geändert werden: {error}
+ru = Не удалось изменить состояние SIM: {error}
+es = No se pudo cambiar el estado de la SIM: {error}
 
 [msg.need_arfcn_scs]
 en = Need: arfcn scs_khz

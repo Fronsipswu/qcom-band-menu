@@ -30,6 +30,7 @@ object BandPreferences {
     private val DEBUG_LOGGING = booleanPreferencesKey("debug_logging")
     private val NR_INDEPENDENT_SUPPORTED = booleanPreferencesKey("nr_independent_supported")
     private val QUICK_SELECT_HIDDEN = booleanPreferencesKey("quick_select_hidden")
+    private val SIM_TOGGLE_HIDDEN = booleanPreferencesKey("sim_toggle_hidden")
     private val ACTIVE_SLOT_HIDDEN = booleanPreferencesKey("active_slot_hidden")
     private val NR_COMBINED = booleanPreferencesKey("nr_combined")
     private val USAGE_SETTING_HIDDEN = booleanPreferencesKey("usage_setting_hidden")
@@ -197,6 +198,15 @@ object BandPreferences {
 
     suspend fun setQuickSelectHidden(dataStore: DataStore<Preferences>, hidden: Boolean) {
         dataStore.edit { it[QUICK_SELECT_HIDDEN] = hidden }
+    }
+
+    /** Bands page menu: "Hide SIMs" (visible by default). */
+    fun getSimToggleHidden(dataStore: DataStore<Preferences>): Flow<Boolean> {
+        return dataStore.data.map { it[SIM_TOGGLE_HIDDEN] ?: false }.distinctUntilChanged()
+    }
+
+    suspend fun setSimToggleHidden(dataStore: DataStore<Preferences>, hidden: Boolean) {
+        dataStore.edit { it[SIM_TOGGLE_HIDDEN] = hidden }
     }
 
     /** Bands page menu: "Hide active slot" (ticked / hidden by default). */

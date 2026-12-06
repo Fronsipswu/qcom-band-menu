@@ -26,6 +26,15 @@ data class SimState(
     val usageMode: UsageMode = UsageMode.UNKNOWN
 )
 
+/**
+ * Desired SIM 1 / SIM 2 power state submitted alongside a Bands page Apply.
+ * A null field means that slot is not present / should not be touched.
+ */
+data class SimPowerSelection(
+    val sim1: Boolean? = null,
+    val sim2: Boolean? = null
+)
+
 data class SimBandFilter(
     val gsm: Set<Int> = emptySet(),
     val wcdma: Set<Int> = emptySet(),

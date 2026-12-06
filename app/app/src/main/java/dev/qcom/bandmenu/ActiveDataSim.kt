@@ -40,6 +40,14 @@ object ActiveDataSim {
         return "CLASSPATH=$escapedApk /system/bin/app_process /system/bin ${DataSimHelper::class.java.name} $targetSlot"
     }
 
+    /** Builds the root shell command that enables or disables [targetSlot] (0 = SIM 1, 1 = SIM 2). */
+    internal fun buildPowerCommand(apkPath: String, targetSlot: Int, enabled: Boolean): String {
+        require(targetSlot in 0..1) { "targetSlot must be 0 or 1, got $targetSlot" }
+        val escapedApk = "'" + apkPath.replace("'", "'\\''") + "'"
+        val state = if (enabled) 1 else 0
+        return "CLASSPATH=$escapedApk /system/bin/app_process /system/bin ${DataSimHelper::class.java.name} ${DataSimHelper.POWER_CMD} $targetSlot $state"
+    }
+
     /** Parses the exit code and output streams of [DataSimHelper]. */
     internal fun parseHelperOutput(
         exitCode: Int,
@@ -82,6 +90,35 @@ object ActiveDataSim {
             AppLog.i(TAG, "ActiveDataSim: switched to SIM ${targetSlot + 1} (subId=${parsed.subId})")
         } else {
             AppLog.e(TAG, "ActiveDataSim: switch to SIM ${targetSlot + 1} failed: ${parsed.error}")
+        }
+        return parsed
+    }
+
+    /** Enables or disables SIM [targetSlot] (0 = SIM 1, 1 = SIM 2). Must run off the main thread. */
+    fun setSimEnabled(context: Context, targetSlot: Int, enabled: Boolean): SwitchResult {
+        if (targetSlot !in 0..1) {
+            return SwitchResult(ok = false, error = "invalid slot $targetSlot")
+        }
+        val apkPath = context.applicationInfo.sourceDir
+        if (apkPath.isNullOrBlank()) {
+            return SwitchResult(ok = false, error = "APK path unavailable")
+        }
+        val cmd = buildPowerCommand(apkPath, targetSlot, enabled)
+        val action = if (enabled) "enabling" else "disabling"
+        AppLog.i(TAG, "ActiveDataSim: $action SIM ${targetSlot + 1}")
+        val stdout = mutableListOf<String>()
+        val stderr = mutableListOf<String>()
+        val res = Shell.cmd(cmd).to(stdout, stderr).exec()
+        (stdout + stderr).forEach { line ->
+            if (line.startsWith(DataSimHelper.LOG_PREFIX)) {
+                AppLog.d(TAG, "ActiveDataSim: ${line.removePrefix(DataSimHelper.LOG_PREFIX)}")
+            }
+        }
+        val parsed = parseHelperOutput(res.code, stdout, stderr)
+        if (parsed.ok) {
+            AppLog.i(TAG, "ActiveDataSim: SIM ${targetSlot + 1} ${if (enabled) "enabled" else "disabled"} (subId=${parsed.subId})")
+        } else {
+            AppLog.e(TAG, "ActiveDataSim: $action SIM ${targetSlot + 1} failed: ${parsed.error}")
         }
         return parsed
     }

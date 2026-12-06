@@ -32,6 +32,7 @@
     <string name="bands_hide_nr_mode">隐藏 NR 模式</string>
     <string name="bands_hide_usage">隐藏使用设置</string>
     <string name="bands_hide_quick_select">隐藏快捷选择</string>
+    <string name="bands_hide_sim_toggle">隐藏 SIM 卡开关</string>
     <string name="bands_hide_active_slot">隐藏活动卡槽</string>
     <string name="bands_combine_nr">合并 NR</string>
     <string name="bands_reset_defaults">重置为硬件默认</string>
@@ -41,6 +42,9 @@
     <string name="bands_usage_setting">使用设置</string>
     <string name="bands_voice_centric">语音优先</string>
     <string name="bands_data_centric">数据优先</string>
+    <string name="bands_sims">SIM 卡</string>
+    <string name="bands_sim1">SIM 1</string>
+    <string name="bands_sim2">SIM 2</string>
     <string name="bands_active_slot">活动卡槽</string>
     <string name="bands_quick_selections">快捷选择</string>
     <string name="bands_toggle_groups">切换频段组</string>
@@ -133,6 +137,8 @@
     <string name="msg_active_slot_switched">已将移动数据切换至 SIM %1$s</string>
     <string name="msg_active_slot_failed">切换活动卡槽失败：%1$s</string>
     <string name="msg_active_slot_reverted">系统已恢复原活动卡槽</string>
+    <string name="msg_sim_power_updated">已应用 SIM 卡设置</string>
+    <string name="msg_sim_power_failed">更新 SIM 卡状态失败：%1$s</string>
     <string name="msg_need_arfcn_scs">格式：arfcn scs_khz</string>
     <string name="msg_need_arfcn_pci_scs_band">格式：arfcn pci scs_khz band</string>
     <string name="msg_need_arfcn_scs_band_pci">格式：arfcn scs_khz band pci...</string>

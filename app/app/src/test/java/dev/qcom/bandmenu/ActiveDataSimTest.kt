@@ -24,6 +24,23 @@ class ActiveDataSimTest {
     }
 
     @Test
+    fun buildPowerCommand_formatsEnableAndDisableArgs() {
+        assertEquals(
+            "CLASSPATH='/data/app/base.apk' /system/bin/app_process /system/bin dev.qcom.bandmenu.DataSimHelper power 0 0",
+            ActiveDataSim.buildPowerCommand("/data/app/base.apk", 0, false)
+        )
+        assertEquals(
+            "CLASSPATH='/data/app/base.apk' /system/bin/app_process /system/bin dev.qcom.bandmenu.DataSimHelper power 1 1",
+            ActiveDataSim.buildPowerCommand("/data/app/base.apk", 1, true)
+        )
+    }
+
+    @Test
+    fun normalizeIccId_trimsWhitespaceAndTrailingFs() {
+        assertEquals("8966040221234567890", DataSimHelper.normalizeIccId(" 8966040221234567890fF "))
+    }
+
+    @Test
     fun parseHelperOutput_parsesOkDespiteNoisyLogs() {
         val result = ActiveDataSim.parseHelperOutput(
             exitCode = 0,

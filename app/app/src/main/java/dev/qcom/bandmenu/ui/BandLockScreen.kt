@@ -136,7 +136,7 @@ fun BandLockScreen(
     onRefresh: (Int) -> Unit,
     refreshKey0: Int,
     refreshKey1: Int,
-    onApply: (Int, SimState) -> Unit,
+    onApply: (Int, SimState, dev.qcom.bandmenu.SimPowerSelection) -> Unit,
     onReset: (Int) -> Unit,
     onDetach: () -> Unit = {},
     onAttach: () -> Unit = {},
@@ -150,6 +150,9 @@ fun BandLockScreen(
     onClearFilter: () -> Unit = {},
     quickSelectHidden: Boolean = false,
     onToggleQuickSelect: () -> Unit = {},
+    simToggleHidden: Boolean = false,
+    onToggleSimToggle: () -> Unit = {},
+    poweredOffByApp: Set<Int> = emptySet(),
     activeSlotHidden: Boolean = true,
     onToggleActiveSlot: () -> Unit = {},
     activeDataSlot: Int? = null,
@@ -210,6 +213,24 @@ fun BandLockScreen(
     val currentOffset by rememberUpdatedState(simOffset)
     val selectedSim by remember { derivedStateOf { pagerState.targetPage + currentOffset } }
     val slotStates = remember { arrayOf(SlotBandState(), SlotBandState()) }
+
+    val sim1Present = modemState != null && (
+        modemState.sim1Status != dev.qcom.bandmenu.network.SimSlotStatus.NO_SIM || 0 in poweredOffByApp
+    )
+    val sim2Present = modemState != null && (
+        modemState.sim2Status == dev.qcom.bandmenu.network.SimSlotStatus.ACTIVE ||
+            modemState.sim2Status == dev.qcom.bandmenu.network.SimSlotStatus.DISABLED ||
+            modemState.sim2Available ||
+            1 in poweredOffByApp
+    )
+    val currentSim1On = modemState?.sim1Available == true && 0 !in poweredOffByApp
+    val currentSim2On = modemState?.sim2Available == true && 1 !in poweredOffByApp
+    var sim1PowerChecked by remember { mutableStateOf(currentSim1On) }
+    var sim2PowerChecked by remember { mutableStateOf(currentSim2On) }
+    LaunchedEffect(currentSim1On, currentSim2On, refreshKey0, refreshKey1) {
+        sim1PowerChecked = currentSim1On
+        sim2PowerChecked = currentSim2On
+    }
 
     // HorizontalPager is as tall as its tallest page, which keeps scrollable
     // blank space below a SIM page whose filter hides entire RATs. Track each
@@ -303,6 +324,13 @@ fun BandLockScreen(
                                     filter = SimBandFilter.effectiveFilter(bandFilter, hardware, slot),
                                     refreshKey = refreshKey,
                                     showQuickSelect = !quickSelectHidden,
+                                    showSimToggle = !simToggleHidden && (sim1Present || sim2Present),
+                                    sim1Present = sim1Present,
+                                    sim2Present = sim2Present,
+                                    sim1Checked = sim1PowerChecked,
+                                    sim2Checked = sim2PowerChecked,
+                                    onToggleSim1 = { sim1PowerChecked = !sim1PowerChecked },
+                                    onToggleSim2 = { sim2PowerChecked = !sim2PowerChecked },
                                     showActiveSlot = !activeSlotHidden && (modemState?.bothSimsActive == true),
                                     simLabels = simLabels,
                                     activeDataSlot = activeDataSlot,
@@ -385,6 +413,10 @@ fun BandLockScreen(
                             onClick = onToggleQuickSelect
                         ))
                         add(DropdownItem(
+                            text = stringResource(R.string.bands_hide_sim_toggle), selected = simToggleHidden,
+                            onClick = onToggleSimToggle
+                        ))
+                        add(DropdownItem(
                             text = stringResource(R.string.bands_hide_active_slot), selected = activeSlotHidden,
                             onClick = onToggleActiveSlot
                         ))
@@ -445,7 +477,11 @@ fun BandLockScreen(
                         nrMode = s.nrMode,
                         usageMode = s.usageMode
                     )
-                    onApply(selectedSim, state)
+                    val simPower = dev.qcom.bandmenu.SimPowerSelection(
+                        sim1 = if (sim1Present) sim1PowerChecked else null,
+                        sim2 = if (sim2Present) sim2PowerChecked else null
+                    )
+                    onApply(selectedSim, state, simPower)
                 }
             )
 
@@ -547,6 +583,13 @@ private fun SimBandLockPage(
     filter: SimBandFilter,
     refreshKey: Int,
     showQuickSelect: Boolean,
+    showSimToggle: Boolean,
+    sim1Present: Boolean,
+    sim2Present: Boolean,
+    sim1Checked: Boolean,
+    sim2Checked: Boolean,
+    onToggleSim1: () -> Unit,
+    onToggleSim2: () -> Unit,
     showActiveSlot: Boolean,
     simLabels: List<String>,
     activeDataSlot: Int?,
@@ -698,6 +741,39 @@ private fun SimBandLockPage(
                     .fillMaxWidth()
                     .then(if (usageEnabled) Modifier else Modifier.alpha(0.4f))
             )
+        }
+
+        if (showSimToggle) {
+            Spacer(modifier = Modifier.height(12.dp))
+            SmallTitle(stringResource(R.string.bands_sims))
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 8.dp - BandCellVerticalPadding),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (sim1Present) {
+                        BandCheckboxCell(
+                            label = stringResource(R.string.bands_sim1),
+                            checked = sim1Checked,
+                            onToggle = onToggleSim1,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (sim2Present) {
+                        BandCheckboxCell(
+                            label = stringResource(R.string.bands_sim2),
+                            checked = sim2Checked,
+                            onToggle = onToggleSim2,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (sim1Present != sim2Present) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
         }
 
         if (showActiveSlot) {
