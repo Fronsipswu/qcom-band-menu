@@ -51,6 +51,7 @@ fun InfoScreen(
     contentPadding: PaddingValues = PaddingValues(),
     debugEnabled: Boolean = false,
     onDebugToggle: () -> Unit = {},
+    onSaveDebugLog: () -> Unit = {},
     onDetach: () -> Unit = {},
     onAttach: () -> Unit = {},
     onReattach: () -> Unit = {},
@@ -138,13 +139,23 @@ fun InfoScreen(
         WindowIconDropdownMenu(
             entries = listOf(
                 DropdownEntry(
-                    items = listOf(
-                        DropdownItem(
-                            text = stringResource(R.string.info_debug_logging),
-                            selected = debugEnabled,
-                            onClick = { onDebugToggle() }
+                    items = buildList {
+                        add(
+                            DropdownItem(
+                                text = stringResource(R.string.info_debug_logging),
+                                selected = debugEnabled,
+                                onClick = { onDebugToggle() }
+                            )
                         )
-                    )
+                        if (debugEnabled) {
+                            add(
+                                DropdownItem(
+                                    text = stringResource(R.string.info_save_debug_log),
+                                    onClick = { onSaveDebugLog() }
+                                )
+                            )
+                        }
+                    }
                 ),
                 DropdownEntry(
                     items = listOf(

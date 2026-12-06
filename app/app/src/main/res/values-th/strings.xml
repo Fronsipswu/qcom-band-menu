@@ -9,6 +9,7 @@
     <string name="info_powered_by">ขับเคลื่อนโดย</string>
     <string name="common_menu">เมนู</string>
     <string name="info_debug_logging">บันทึกการดีบัก</string>
+    <string name="info_save_debug_log">บันทึกไฟล์ดีบัก</string>
     <string name="info_hide_navbar">ซ่อนแถบนำทาง</string>
     <string name="info_network_at_start">เปิดหน้าเครือข่ายตอนเริ่มแอป</string>
     <string name="info_light_theme">ธีมสว่าง</string>
@@ -145,6 +146,8 @@
     <string name="msg_mcc_mnc_range">MCC และ MNC ต้องอยู่ระหว่าง 0-999</string>
     <string name="msg_unknown_field">ไม่รู้จักช่องนี้</string>
     <string name="msg_invalid_number">ตัวเลขไม่ถูกต้อง: %1$s</string>
+    <string name="msg_debug_log_saved">บันทึกไฟล์ดีบักแล้ว</string>
+    <string name="msg_debug_log_save_failed">บันทึกไฟล์ดีบักไม่สำเร็จ: %1$s</string>
     <string name="sim_off">ปิดอยู่</string>
     <string name="sim_no_sim">ไม่มีซิม</string>
     <string name="net_stop_test">หยุดสคริปต์ทดสอบ</string>

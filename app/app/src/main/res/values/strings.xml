@@ -9,6 +9,7 @@
     <string name="info_powered_by">Powered by</string>
     <string name="common_menu">Menu</string>
     <string name="info_debug_logging">Debug logging</string>
+    <string name="info_save_debug_log">Save debug log</string>
     <string name="info_hide_navbar">Hide navigation bar</string>
     <string name="info_network_at_start">Network page at start</string>
     <string name="info_light_theme">Light theme</string>
@@ -145,6 +146,8 @@
     <string name="msg_mcc_mnc_range">MCC and MNC must be 0-999</string>
     <string name="msg_unknown_field">Unknown field</string>
     <string name="msg_invalid_number">Invalid number: %1$s</string>
+    <string name="msg_debug_log_saved">Debug log saved</string>
+    <string name="msg_debug_log_save_failed">Failed to save debug log: %1$s</string>
     <string name="sim_off">Off</string>
     <string name="sim_no_sim">No SIM</string>
     <string name="net_stop_test">Stop test script</string>

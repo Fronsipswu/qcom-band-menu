@@ -334,10 +334,12 @@ class DiagClient(private val context: Context) {
 
     /** One command on a helper of this version (an older one is replaced). */
     private fun command(line: String, timeoutMs: Int = 5000): JSONObject {
+        AppLog.d(TAG, "command: $line (timeout=${timeoutMs}ms)")
         if (socket == null) ensureRunning()
         val version = try {
             request("""{"cmd":"version"}""")
         } catch (e: IOException) {
+            AppLog.w(TAG, "command: version check failed (${e.message}), reconnecting")
             close()
             ensureRunning()
             request("""{"cmd":"version"}""")
@@ -350,7 +352,12 @@ class DiagClient(private val context: Context) {
         val s = socket ?: throw IOException("Not connected")
         s.soTimeout = timeoutMs
         try {
-            return request(line)
+            val resp = request(line)
+            AppLog.d(TAG, "command: response: $resp")
+            if (!resp.optBoolean("ok", true)) {
+                AppLog.w(TAG, "command failed: req=$line resp=$resp")
+            }
+            return resp
         } finally {
             socket?.soTimeout = 5000
         }
@@ -364,6 +371,7 @@ class DiagClient(private val context: Context) {
     }
 
     private fun stopHelper() {
+        AppLog.i(TAG, "stopping helper")
         try { request("""{"cmd":"stop"}""") } catch (_: IOException) {}
         close()
         // The helper unsubscribes and drains (~0.7 s) before it exits.
@@ -401,16 +409,25 @@ class DiagClient(private val context: Context) {
         // before the helper runs (no file access) only shows up there.
         val shellErr = mutableListOf<String>()
         Shell.cmd(launch).to(mutableListOf(), shellErr).exec()
-        if (waitConnect(12)) return
+        if (waitConnect(12)) {
+            AppLog.i(TAG, "helper connected")
+            return
+        }
         // The helper ran and reported its own failure: not a connection problem.
         // (libdiag's "diag: ..." trace lines can land here from a healthy helper.)
         val helperErr = if (err.exists()) err.readLines().filterNot { it.startsWith("diag:") }
             .joinToString("\n").trim() else ""
-        if (helperErr.isNotEmpty()) throw IOException(helperErr)
+        if (helperErr.isNotEmpty()) {
+            AppLog.e(TAG, "helper failed on startup: $helperErr")
+            throw IOException(helperErr)
+        }
         // KernelSU keeps the capabilities a root process started with: after
         // the app's root profile changes, the app's persistent root shell can
         // be uid 0 with none, unable to reach the app's files (Xperia 1 IV).
-        if (!rootHasCapabilities()) throw IOException("Root has no capabilities: restart the app")
+        if (!rootHasCapabilities()) {
+            AppLog.e(TAG, "root shell has no capabilities")
+            throw IOException("Root has no capabilities: restart the app")
+        }
         // Some root solutions' SELinux policy doesn't let apps connect to a
         // root process's socket (KernelSU on the Xperia 1 IV: connectto
         // denied while the helper runs). Add only that rule, live until
@@ -418,17 +435,27 @@ class DiagClient(private val context: Context) {
         // once per app run, so phones where DIAG fails for other reasons
         // aren't patched or slowed down on every round.
         if (!ruleTried && RootSocketRule.allow(TAG).also { ruleTried = true }) {
-            if (waitConnect(4)) return
+            if (waitConnect(4)) {
+                AppLog.i(TAG, "helper connected after SELinux connectto rule")
+                return
+            }
             // Relaunch only a helper that has exited: a second one next to a
             // running one fails with "Address already in use", hiding why the
             // connection was refused.
             if (!helperRunning()) {
                 Shell.cmd(launch).to(mutableListOf(), shellErr).exec()
-                if (waitConnect(12)) return
+                if (waitConnect(12)) {
+                    AppLog.i(TAG, "helper connected after SELinux relaunch")
+                    return
+                }
             }
         }
-        if (helperRunning()) throw IOException("The DIAG helper is running, but the app can't connect to it")
+        if (helperRunning()) {
+            AppLog.e(TAG, "helper is running but socket connect failed")
+            throw IOException("The DIAG helper is running, but the app can't connect to it")
+        }
         val stderr = if (err.exists()) err.readText().trim() else shellErr.joinToString("\n").trim()
+        AppLog.e(TAG, "helper did not start: ${stderr.ifEmpty { "(no stderr)" }}")
         throw IOException(stderr.ifEmpty { "The DIAG helper didn't start" })
     }
 

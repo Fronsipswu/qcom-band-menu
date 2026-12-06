@@ -9,6 +9,7 @@
     <string name="info_powered_by">На базе</string>
     <string name="common_menu">Меню</string>
     <string name="info_debug_logging">Журнал отладки</string>
+    <string name="info_save_debug_log">Сохранить журнал отладки</string>
     <string name="info_hide_navbar">Скрыть панель навигации</string>
     <string name="info_network_at_start">Страница Сеть на старте</string>
     <string name="info_light_theme">Светлая тема</string>
@@ -141,6 +142,8 @@
     <string name="msg_mcc_mnc_range">MCC и MNC должны быть от 0 до 999</string>
     <string name="msg_unknown_field">Неизвестное поле</string>
     <string name="msg_invalid_number">Неверное число: %1$s</string>
+    <string name="msg_debug_log_saved">Журнал отладки сохранён</string>
+    <string name="msg_debug_log_save_failed">Не удалось сохранить журнал отладки: %1$s</string>
     <string name="sim_off">Выкл.</string>
     <string name="sim_no_sim">Нет SIM</string>
     <string name="net_stop_test">Остановить тестовый скрипт</string>

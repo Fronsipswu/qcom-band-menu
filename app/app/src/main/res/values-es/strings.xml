@@ -9,6 +9,7 @@
     <string name="info_powered_by">Con la tecnología de</string>
     <string name="common_menu">Menú</string>
     <string name="info_debug_logging">Registro de depuración</string>
+    <string name="info_save_debug_log">Guardar registro de depuración</string>
     <string name="info_hide_navbar">Ocultar barra de navegación</string>
     <string name="info_network_at_start">Abrir en la página Red</string>
     <string name="info_light_theme">Tema claro</string>
@@ -145,6 +146,8 @@
     <string name="msg_mcc_mnc_range">El MCC y el MNC deben estar entre 0 y 999</string>
     <string name="msg_unknown_field">Campo desconocido</string>
     <string name="msg_invalid_number">Número no válido: %1$s</string>
+    <string name="msg_debug_log_saved">Registro de depuración guardado</string>
+    <string name="msg_debug_log_save_failed">Error al guardar el registro de depuración: %1$s</string>
     <string name="sim_off">Desactivada</string>
     <string name="sim_no_sim">Sin SIM</string>
     <string name="net_stop_test">Detener el script de prueba</string>

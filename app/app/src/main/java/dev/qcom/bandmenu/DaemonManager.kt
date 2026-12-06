@@ -25,6 +25,7 @@ class DaemonManager(private val context: Context) {
         private const val AUTH_PREFS = "daemon_auth"
         private const val AUTH_TOKEN_KEY = "token"
         private const val AUTH_TOKEN_FILE = "auth_token"
+        private val POLLING_CMDS = setOf("nas_read")
     }
 
     var isReady = mutableStateOf(false)
@@ -549,7 +550,11 @@ class DaemonManager(private val context: Context) {
         val r = reader ?: throw IOException("Not connected")
 
         val reqStr = request.toString()
-        AppLog.d(TAG, "sendRequest: ${redact(reqStr)}")
+        val cmdName = request.optString("cmd")
+        // Once-a-second Network page reads stay logcat-only so they don't push
+        // startup, band-lock, and cell-lock logs out of the in-app buffer.
+        val keepInApp = cmdName !in POLLING_CMDS
+        AppLog.d(TAG, "sendRequest: ${redact(reqStr)}", keep = keepInApp)
         try {
             w.write(reqStr)
             w.write("\n")
@@ -571,7 +576,7 @@ class DaemonManager(private val context: Context) {
             throw IOException("Connection closed")
         }
 
-        AppLog.d(TAG, "sendRequest: response: ${redact(responseLine)}")
+        AppLog.d(TAG, "sendRequest: response: ${redact(responseLine)}", keep = keepInApp)
 
         // I4: Catch malformed JSON, treat as connection error
         val resp = try {
@@ -580,6 +585,11 @@ class DaemonManager(private val context: Context) {
             AppLog.w(TAG, "sendRequest: malformed JSON: ${redact(responseLine)}", e)
             disconnect()
             throw IOException("Malformed JSON response: ${redact(responseLine)}")
+        }
+
+        if (!resp.optBoolean("ok", true)) {
+            val errObj = resp.optJSONObject("error")
+            AppLog.w(TAG, "sendRequest[$cmdName]: not ok (${errObj ?: "no error object"})")
         }
 
         // M9: Verify response id matches request id

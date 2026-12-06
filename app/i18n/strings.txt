@@ -76,6 +76,14 @@ de = Debug-Protokollierung
 ru = Журнал отладки
 es = Registro de depuración
 
+[info.save_debug_log]
+en = Save debug log
+th = บันทึกไฟล์ดีบัก
+zh = 保存调试日志
+de = Debug-Protokoll speichern
+ru = Сохранить журнал отладки
+es = Guardar registro de depuración
+
 [info.hide_navbar]
 en = Hide navigation bar
 th = ซ่อนแถบนำทาง
@@ -1173,6 +1181,22 @@ zh = 无效数字：{error}
 de = Ungültige Zahl: {error}
 ru = Неверное число: {error}
 es = Número no válido: {error}
+
+[msg.debug_log_saved]
+en = Debug log saved
+th = บันทึกไฟล์ดีบักแล้ว
+zh = 调试日志已保存
+de = Debug-Protokoll gespeichert
+ru = Журнал отладки сохранён
+es = Registro de depuración guardado
+
+[msg.debug_log_save_failed]
+en = Failed to save debug log: {error}
+th = บันทึกไฟล์ดีบักไม่สำเร็จ: {error}
+zh = 保存调试日志失败：{error}
+de = Debug-Protokoll konnte nicht gespeichert werden: {error}
+ru = Не удалось сохранить журнал отладки: {error}
+es = Error al guardar el registro de depuración: {error}
 
 [sim.off]
 en = Off

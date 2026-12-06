@@ -219,6 +219,43 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+                val saveDebugLogLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.CreateDocument("text/plain")
+                ) { uri ->
+                    if (uri == null) return@rememberLauncherForActivityResult
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            try {
+                                val report = DebugLogExporter.build(
+                                    context = applicationContext,
+                                    daemonManager = daemonManager,
+                                    networkMonitor = daemonHolder.networkMonitor,
+                                    diagClient = daemonHolder.diagClient,
+                                    modemState = modemState,
+                                    earfcnOnlyLocks = earfcnOnlyLocks,
+                                    activeDataSlot = activeDataSlot
+                                )
+                                contentResolver.openOutputStream(uri)?.use { out ->
+                                    out.write(report.toByteArray(Charsets.UTF_8))
+                                } ?: throw java.io.IOException("Could not open output stream")
+                                null
+                            } catch (e: Exception) {
+                                AppLog.e(TAG, "Save debug log: failed", e)
+                                e.message ?: e.javaClass.simpleName
+                            }
+                        }
+                        if (result == null) {
+                            AppLog.i(TAG, "Debug log saved to $uri")
+                            snackbarIsError = false
+                            snackbarIsWarning = false
+                            snackbarMessage = getString(R.string.msg_debug_log_saved)
+                        } else {
+                            snackbarIsError = true
+                            snackbarIsWarning = false
+                            snackbarMessage = getString(R.string.msg_debug_log_save_failed, result)
+                        }
+                    }
+                }
 
                 LaunchedEffect(Unit) {
                     BandPreferences.getServingHidden(bandDataStore).collectLatest { hidden ->
@@ -355,6 +392,7 @@ class MainActivity : ComponentActivity() {
                                             // falls back to the bind: with DSDS off, the modem refuses
                                             // subscription 2.
                                             val (sim1Status, sim2Status) = daemonHolder.networkMonitor.simStatuses()
+                                            AppLog.i(TAG, "Init: UIM card status SIM1=$sim1Status, SIM2=$sim2Status")
                                             var sim2Available = sim2Status != SimSlotStatus.DISABLED && sim2Status != SimSlotStatus.NO_SIM
                                             var sim2Parsed: DaemonResponse? = null
                                             if (!sim2Available) {
@@ -638,15 +676,21 @@ class MainActivity : ComponentActivity() {
                                 modemLock.withLock {
                                     val earfcn = input.trim().ifEmpty { "0" }.toIntOrNull()
                                     val band = earfcn?.takeIf { it > 0 }?.let { dev.qcom.bandmenu.network.lteBandForEarfcn(it) }
+                                    AppLog.i(TAG, "EARFCN-only lock SIM $sim: input='$input' -> earfcn=$earfcn, band=$band")
                                     var errorMsg: String? = null
                                     if (earfcn == null || earfcn > 65535 || (earfcn > 0 && band == null)) {
+                                        AppLog.w(TAG, "EARFCN-only lock SIM $sim: invalid input '$input' (earfcn=$earfcn, band=$band)")
                                         errorMsg = getString(R.string.lock_earfcn_invalid)
                                     } else withContext(Dispatchers.IO) {
                                         try {
                                             val r = daemonHolder.diagClient.earfcnLock(sim, earfcn, band ?: 0)
                                             if (r.optBoolean("ok")) {
+                                                AppLog.i(TAG, "EARFCN-only lock SIM $sim: ok (earfcn=$earfcn)")
                                                 earfcnOnlyLocks = if (earfcn > 0) earfcnOnlyLocks + (sim to earfcn) else earfcnOnlyLocks - sim
-                                            } else errorMsg = r.optString("error").ifEmpty { getString(R.string.lock_rejected) }
+                                            } else {
+                                                AppLog.w(TAG, "EARFCN-only lock SIM $sim: rejected ($r)")
+                                                errorMsg = r.optString("error").ifEmpty { getString(R.string.lock_rejected) }
+                                            }
                                         } catch (e: Exception) {
                                             errorMsg = getString(R.string.msg_apply_failed, e.message)
                                             AppLog.e(TAG, "EARFCN-only lock: error", e)
@@ -1455,12 +1499,16 @@ class MainActivity : ComponentActivity() {
                         val newVal = !debugEnabled
                         debugEnabled = newVal
                         AppLog.debugEnabled = newVal
+                        AppLog.i(TAG, "Debug logging ${if (newVal) "enabled" else "disabled"}")
                         scope.launch {
                             BandPreferences.setDebugLogging(bandDataStore, newVal)
                             withContext(Dispatchers.IO) {
                                 try { daemonManager.verboseSet(newVal) } catch (_: Exception) {}
                             }
                         }
+                    },
+                    onSaveDebugLog = {
+                        saveDebugLogLauncher.launch(DebugLogExporter.defaultFileName())
                     }
                 )
                 }

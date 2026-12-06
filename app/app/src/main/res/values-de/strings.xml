@@ -9,6 +9,7 @@
     <string name="info_powered_by">Unterstützt von</string>
     <string name="common_menu">Menü</string>
     <string name="info_debug_logging">Debug-Protokollierung</string>
+    <string name="info_save_debug_log">Debug-Protokoll speichern</string>
     <string name="info_hide_navbar">Navigationsleiste ausblenden</string>
     <string name="info_network_at_start">Netzwerkseite beim Start</string>
     <string name="info_light_theme">Helles Design</string>
@@ -145,6 +146,8 @@
     <string name="msg_mcc_mnc_range">MCC und MNC müssen zwischen 0 und 999 liegen</string>
     <string name="msg_unknown_field">Unbekanntes Feld</string>
     <string name="msg_invalid_number">Ungültige Zahl: %1$s</string>
+    <string name="msg_debug_log_saved">Debug-Protokoll gespeichert</string>
+    <string name="msg_debug_log_save_failed">Debug-Protokoll konnte nicht gespeichert werden: %1$s</string>
     <string name="sim_off">Aus</string>
     <string name="sim_no_sim">Keine SIM</string>
     <string name="net_stop_test">Testskript stoppen</string>
