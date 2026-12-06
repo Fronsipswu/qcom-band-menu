@@ -25,11 +25,6 @@
     <string name="bands_filter_shown">Фильтр отображаемых диапазонов</string>
     <string name="bands_clear_filter">Очистить фильтр</string>
     <string name="bands_filter_active">Фильтр активен</string>
-    <string name="bands_hide_nr_mode">Скрыть режим NR</string>
-    <string name="bands_hide_usage">Скрыть настройки приоритета сети</string>
-    <string name="bands_hide_quick_select">Скрыть быстрый выбор</string>
-    <string name="bands_hide_sim_toggle">Скрыть SIM-карты</string>
-    <string name="bands_hide_active_slot">Скрыть активный слот</string>
     <string name="bands_combine_nr">Объединять NR</string>
     <string name="bands_reset_defaults">Сбросить до аппаратных настроек</string>
     <string name="bands_apply_description">Применить блокировку диапазонов</string>

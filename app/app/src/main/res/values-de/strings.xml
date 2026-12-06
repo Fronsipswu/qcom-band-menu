@@ -29,11 +29,6 @@
     <string name="bands_filter_shown">Angezeigte Bänder filtern</string>
     <string name="bands_clear_filter">Filter löschen</string>
     <string name="bands_filter_active">Filter aktiv</string>
-    <string name="bands_hide_nr_mode">NR-Modus ausblenden</string>
-    <string name="bands_hide_usage">Nutzungseinstellung ausblenden</string>
-    <string name="bands_hide_quick_select">Schnellauswahl ausblenden</string>
-    <string name="bands_hide_sim_toggle">SIMs ausblenden</string>
-    <string name="bands_hide_active_slot">Aktiven Slot ausblenden</string>
     <string name="bands_combine_nr">NR zusammenfassen</string>
     <string name="bands_reset_defaults">Auf Hardware-Standard zurücksetzen</string>
     <string name="bands_apply_description">Band-Sperren anwenden</string>

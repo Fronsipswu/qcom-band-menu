@@ -29,11 +29,6 @@
     <string name="bands_filter_shown">Filter shown bands</string>
     <string name="bands_clear_filter">Clear filter</string>
     <string name="bands_filter_active">Filter active</string>
-    <string name="bands_hide_nr_mode">Hide NR mode</string>
-    <string name="bands_hide_usage">Hide usage setting</string>
-    <string name="bands_hide_quick_select">Hide quick select</string>
-    <string name="bands_hide_sim_toggle">Hide SIMs</string>
-    <string name="bands_hide_active_slot">Hide active slot</string>
     <string name="bands_combine_nr">Combine NR</string>
     <string name="bands_reset_defaults">Reset to hardware defaults</string>
     <string name="bands_apply_description">Apply band locks</string>

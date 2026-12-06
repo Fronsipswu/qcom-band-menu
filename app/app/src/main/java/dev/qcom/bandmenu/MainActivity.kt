@@ -150,7 +150,7 @@ class MainActivity : ComponentActivity() {
                 var bandFilter by remember { mutableStateOf(BandFilterState()) }
                 var quickSelectHidden by remember { mutableStateOf(false) }
                 var simToggleHidden by remember { mutableStateOf(false) }
-                var activeSlotHidden by remember { mutableStateOf(true) }
+                var activeSlotHidden by remember { mutableStateOf(false) }
                 var activeDataSlot by daemonHolder.activeDataSlot
                 var switchingDataSlot by daemonHolder.switchingDataSlot
                 var poweredOffByApp by daemonHolder.poweredOffByApp

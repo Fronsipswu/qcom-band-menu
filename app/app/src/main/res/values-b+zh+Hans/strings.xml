@@ -29,11 +29,6 @@
     <string name="bands_filter_shown">筛选显示的频段</string>
     <string name="bands_clear_filter">清除筛选</string>
     <string name="bands_filter_active">筛选生效中</string>
-    <string name="bands_hide_nr_mode">隐藏 NR 模式</string>
-    <string name="bands_hide_usage">隐藏使用设置</string>
-    <string name="bands_hide_quick_select">隐藏快捷选择</string>
-    <string name="bands_hide_sim_toggle">隐藏 SIM 卡开关</string>
-    <string name="bands_hide_active_slot">隐藏活动卡槽</string>
     <string name="bands_combine_nr">合并 NR</string>
     <string name="bands_reset_defaults">重置为硬件默认</string>
     <string name="bands_apply_description">应用频段锁定</string>

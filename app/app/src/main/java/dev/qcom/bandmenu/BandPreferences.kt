@@ -200,7 +200,7 @@ object BandPreferences {
         dataStore.edit { it[QUICK_SELECT_HIDDEN] = hidden }
     }
 
-    /** Bands page menu: "Hide SIMs" (visible by default). */
+    /** Bands page menu: "SIMs" section visibility (shown / ticked by default). */
     fun getSimToggleHidden(dataStore: DataStore<Preferences>): Flow<Boolean> {
         return dataStore.data.map { it[SIM_TOGGLE_HIDDEN] ?: false }.distinctUntilChanged()
     }
@@ -209,9 +209,9 @@ object BandPreferences {
         dataStore.edit { it[SIM_TOGGLE_HIDDEN] = hidden }
     }
 
-    /** Bands page menu: "Hide active slot" (ticked / hidden by default). */
+    /** Bands page menu: "Active slot" section visibility (shown / ticked by default). */
     fun getActiveSlotHidden(dataStore: DataStore<Preferences>): Flow<Boolean> {
-        return dataStore.data.map { it[ACTIVE_SLOT_HIDDEN] ?: true }.distinctUntilChanged()
+        return dataStore.data.map { it[ACTIVE_SLOT_HIDDEN] ?: false }.distinctUntilChanged()
     }
 
     suspend fun setActiveSlotHidden(dataStore: DataStore<Preferences>, hidden: Boolean) {

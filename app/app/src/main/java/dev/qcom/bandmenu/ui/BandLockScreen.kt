@@ -153,7 +153,7 @@ fun BandLockScreen(
     simToggleHidden: Boolean = false,
     onToggleSimToggle: () -> Unit = {},
     poweredOffByApp: Set<Int> = emptySet(),
-    activeSlotHidden: Boolean = true,
+    activeSlotHidden: Boolean = false,
     onToggleActiveSlot: () -> Unit = {},
     activeDataSlot: Int? = null,
     switchingDataSlot: Boolean = false,
@@ -396,29 +396,29 @@ fun BandLockScreen(
                             )
                         )))
                     }
-                    // Same top-to-bottom order as the sections on the page.
+                    // Same top-to-bottom order as the sections on the page; ticked = shown.
                     add(DropdownEntry(items = buildList {
                         if (hardware.nr.isNotEmpty()) {
                             add(DropdownItem(
-                                text = stringResource(R.string.bands_hide_nr_mode), selected = nrModeHidden,
+                                text = stringResource(R.string.bands_nr_mode), selected = !nrModeHidden,
                                 onClick = onToggleNrMode
                             ))
                         }
                         add(DropdownItem(
-                            text = stringResource(R.string.bands_hide_usage), selected = usageSettingHidden,
+                            text = stringResource(R.string.bands_usage_setting), selected = !usageSettingHidden,
                             onClick = onToggleUsageSetting
                         ))
                         add(DropdownItem(
-                            text = stringResource(R.string.bands_hide_quick_select), selected = quickSelectHidden,
-                            onClick = onToggleQuickSelect
-                        ))
-                        add(DropdownItem(
-                            text = stringResource(R.string.bands_hide_sim_toggle), selected = simToggleHidden,
+                            text = stringResource(R.string.bands_sims), selected = !simToggleHidden,
                             onClick = onToggleSimToggle
                         ))
                         add(DropdownItem(
-                            text = stringResource(R.string.bands_hide_active_slot), selected = activeSlotHidden,
+                            text = stringResource(R.string.bands_active_slot), selected = !activeSlotHidden,
                             onClick = onToggleActiveSlot
+                        ))
+                        add(DropdownItem(
+                            text = stringResource(R.string.bands_quick_selections), selected = !quickSelectHidden,
+                            onClick = onToggleQuickSelect
                         ))
                     }))
                     if (hardware.nr.isNotEmpty() && useIndependentLock) {

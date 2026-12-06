@@ -236,46 +236,6 @@ de = Filter aktiv
 ru = Фильтр активен
 es = Filtro activo
 
-[bands.hide_nr_mode]
-en = Hide NR mode
-th = ซ่อนโหมด NR
-zh = 隐藏 NR 模式
-de = NR-Modus ausblenden
-ru = Скрыть режим NR
-es = Ocultar modo NR
-
-[bands.hide_usage]
-en = Hide usage setting
-th = ซ่อนการตั้งค่าการใช้งาน
-zh = 隐藏使用设置
-de = Nutzungseinstellung ausblenden
-ru = Скрыть настройки приоритета сети
-es = Ocultar ajuste de uso
-
-[bands.hide_quick_select]
-en = Hide quick select
-th = ซ่อนการเลือกด่วน
-zh = 隐藏快捷选择
-de = Schnellauswahl ausblenden
-ru = Скрыть быстрый выбор
-es = Ocultar selección rápida
-
-[bands.hide_sim_toggle]
-en = Hide SIMs
-th = ซ่อนสวิตช์ซิม
-zh = 隐藏 SIM 卡开关
-de = SIMs ausblenden
-ru = Скрыть SIM-карты
-es = Ocultar SIMs
-
-[bands.hide_active_slot]
-en = Hide active slot
-th = ซ่อนช่องซิมที่ใช้งาน
-zh = 隐藏活动卡槽
-de = Aktiven Slot ausblenden
-ru = Скрыть активный слот
-es = Ocultar ranura activa
-
 [bands.combine_nr]
 en = Combine NR
 th = รวม NR

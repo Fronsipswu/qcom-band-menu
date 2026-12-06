@@ -139,7 +139,7 @@ fun MainScreen(
     simToggleHidden: Boolean = false,
     onToggleSimToggle: () -> Unit = {},
     poweredOffByApp: Set<Int> = emptySet(),
-    activeSlotHidden: Boolean = true,
+    activeSlotHidden: Boolean = false,
     onToggleActiveSlot: () -> Unit = {},
     activeDataSlot: Int? = null,
     switchingDataSlot: Boolean = false,
