@@ -122,4 +122,24 @@ class NetworkReplayTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun nearestIndexAtPicksClosestSample() {
+        val session = ReplaySession(listOf(
+            ReplaySession.Entry(1000L, ByteArray(0)),
+            ReplaySession.Entry(2000L, ByteArray(0)),
+            ReplaySession.Entry(5000L, ByteArray(0))
+        ))
+        assertEquals(0, session.nearestIndexAt(0L))
+        assertEquals(0, session.nearestIndexAt(1000L))
+        assertEquals(0, session.nearestIndexAt(1499L))
+        assertEquals(0, session.nearestIndexAt(1500L)) // tie stays on earlier sample
+        assertEquals(1, session.nearestIndexAt(1501L))
+        assertEquals(1, session.nearestIndexAt(2000L))
+        assertEquals(1, session.nearestIndexAt(3500L))
+        assertEquals(2, session.nearestIndexAt(3501L))
+        assertEquals(2, session.nearestIndexAt(5000L))
+        assertEquals(2, session.nearestIndexAt(99_000L))
+        assertEquals(0, ReplaySession(emptyList()).nearestIndexAt(5000L))
+    }
 }

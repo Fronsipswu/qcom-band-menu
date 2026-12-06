@@ -1,11 +1,15 @@
 package dev.qcom.bandmenu.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -14,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -22,14 +27,18 @@ import dev.qcom.bandmenu.AppTheme
 import dev.qcom.bandmenu.network.ThputPoint
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import kotlin.math.abs
+import kotlin.math.roundToLong
 
 /** The window shown (see [ThroughputCard] for where the cursor sits in it). */
-private const val WINDOW_MS = 120_000L
+internal const val THPUT_WINDOW_MS = 120_000L
+private const val WINDOW_MS = THPUT_WINDOW_MS
 private const val GRID_MS = 10_000L
 /** The highest value on screen may fill this much of the scale before the next step up. */
 private const val HEADROOM = 0.8
 /** Longer gaps than this between samples break the line. */
-private const val GAP_MS = 2_500L
+internal const val THPUT_GAP_MS = 2_500L
+private const val GAP_MS = THPUT_GAP_MS
 /** The samples a chart at a cursor can draw: a window ending at the cursor
  *  up to one centred on it, each with the sample held in from its edge. */
 internal const val THPUT_BEFORE_MS = WINDOW_MS + GAP_MS
@@ -61,6 +70,17 @@ internal fun niceStep(peak: Double): Int {
 internal fun windowStart(centerMs: Long, newestMs: Long): Long =
     newestMs.coerceIn(centerMs, centerMs + WINDOW_MS / 2) - WINDOW_MS
 
+/**
+ * Timestamp in `[windowStartMs, windowStartMs + WINDOW_MS]` corresponding to
+ * horizontal pointer position [xPx] inside a chart of total width [widthPx]
+ * with horizontal inset [padPx] on each side.
+ */
+internal fun timeAtX(xPx: Float, widthPx: Float, padPx: Float, windowStartMs: Long): Long {
+    val plotWidth = (widthPx - 2f * padPx).coerceAtLeast(1f)
+    val frac = ((xPx - padPx) / plotWidth).coerceIn(0f, 1f)
+    return windowStartMs + (frac.toDouble() * WINDOW_MS).roundToLong()
+}
+
 /** The downlink and uplink lines and their values (also the CA tables' PHY rows). */
 /** The "fair" signal yellow; a darker amber on the light theme, where the yellow is faint. */
 internal val DownlinkColor: Color get() = if (AppTheme.light) Color(0xFFB07800) else signalLevelColor(2)
@@ -79,7 +99,12 @@ internal val UplinkColor: Color get() = if (AppTheme.light) Color(0xFF00897B) el
  * scale doesn't flip on single samples near a step and no line is clipped.
  */
 @Composable
-fun ThroughputCard(points: List<ThputPoint>, centerMs: Long) {
+fun ThroughputCard(
+    points: List<ThputPoint>,
+    centerMs: Long,
+    windowStartMs: Long? = null,
+    onSeek: ((targetMs: Long, windowStartMs: Long) -> Unit)? = null
+) {
     Card(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
         val grid = MiuixTheme.colorScheme.onBackground.copy(alpha = 0.12f)
         val label = MiuixTheme.colorScheme.onSurfaceVariantSummary
@@ -89,9 +114,9 @@ fun ThroughputCard(points: List<ThputPoint>, centerMs: Long) {
         // The card's own colour: the box only hides the lines behind the values.
         val boxColor = MiuixTheme.colorScheme.surfaceContainer
         val measurer = rememberTextMeasurer()
-        val (atCursor, scaleStep, start) = remember(points, centerMs) {
+        val (atCursor, scaleStep, start) = remember(points, centerMs, windowStartMs) {
             val cur = points.lastOrNull { it.t <= centerMs && centerMs - it.t <= GAP_MS }
-            val from = windowStart(centerMs, points.lastOrNull()?.t ?: centerMs)
+            val from = windowStartMs ?: windowStart(centerMs, points.lastOrNull()?.t ?: centerMs)
             // The highest DL or UL sample drawn, the one held in from just
             // before the window included.
             var peak = 0.0
@@ -103,12 +128,74 @@ fun ThroughputCard(points: List<ThputPoint>, centerMs: Long) {
             }
             Triple(cur, niceStep(peak), from)
         }
+        val currentStart by rememberUpdatedState(start)
+        val currentOnSeek by rememberUpdatedState(onSeek)
         val scaleLabels = remember(measurer, scaleStep, labelStyle) {
             (1..5).map { i -> measurer.measure("${scaleStep * i}", labelStyle) }
         }
         val ulPath = remember { Path() }
         val dlPath = remember { Path() }
-        Canvas(Modifier.fillMaxWidth().height(150.dp).padding(horizontal = 12.dp, vertical = 10.dp)) {
+        val padH = 12.dp
+        val seekModifier = if (onSeek != null) {
+            Modifier.pointerInput(Unit) {
+                val padPx = padH.toPx()
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = true)
+                    val slop = viewConfiguration.touchSlop
+                    var dragging = false
+                    var yielded = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val c = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!c.pressed) {
+                            if (dragging) {
+                                c.consume()
+                            } else if (!yielded && !c.isConsumed) {
+                                val dx = abs(c.position.x - down.position.x)
+                                val dy = abs(c.position.y - down.position.y)
+                                if (dx <= slop && dy <= slop) {
+                                    c.consume()
+                                    val s = currentStart
+                                    currentOnSeek?.invoke(timeAtX(c.position.x, size.width.toFloat(), padPx, s), s)
+                                }
+                            }
+                            break
+                        }
+                        if (!dragging) {
+                            if (c.isConsumed) {
+                                yielded = true
+                                break
+                            }
+                            val dx = abs(c.position.x - down.position.x)
+                            val dy = abs(c.position.y - down.position.y)
+                            if (dy > slop && dy > dx) {
+                                yielded = true
+                                break
+                            }
+                            if (dx > slop && dx >= dy) {
+                                dragging = true
+                                c.consume()
+                                val s = currentStart
+                                currentOnSeek?.invoke(timeAtX(c.position.x, size.width.toFloat(), padPx, s), s)
+                            }
+                        } else {
+                            c.consume()
+                            val s = currentStart
+                            currentOnSeek?.invoke(timeAtX(c.position.x, size.width.toFloat(), padPx, s), s)
+                        }
+                    }
+                }
+            }
+        } else {
+            Modifier
+        }
+        Canvas(
+            Modifier
+                .fillMaxWidth()
+                .height(150.dp)
+                .then(seekModifier)
+                .padding(horizontal = padH, vertical = 10.dp)
+        ) {
             val w = size.width
             val h = size.height
             fun x(t: Long) = (t - start).toFloat() / WINDOW_MS * w
@@ -155,7 +242,8 @@ fun ThroughputCard(points: List<ThputPoint>, centerMs: Long) {
             }
 
             // The cursor: the sample on screen.
-            val cx = x(centerMs).coerceAtMost(w - 0.75.dp.toPx())
+            val halfCursor = 0.75.dp.toPx()
+            val cx = x(centerMs).coerceIn(halfCursor, (w - halfCursor).coerceAtLeast(halfCursor))
             drawLine(cursor, Offset(cx, 0f), Offset(cx, h), strokeWidth = 1.5.dp.toPx())
 
             // Its combined throughput, top right: DL over UL, each in its line's colour.

@@ -201,12 +201,17 @@ fun NetworkScreen(
     var showTestSetup by remember { mutableStateOf(false) }
 
     // Replay of the recorded rounds while frozen: the slider picks the sample
-    // shown in place of the live reading; unfreezing drops it.
+    // shown in place of the live reading; unfreezing drops it. Touching or
+    // dragging the throughput chart pins [replayWindowStart] so only the
+    // cursor moves within the visible two-minute window until the scrub bar or
+    // play button is used again.
     var replay by remember { mutableStateOf<ReplaySession?>(null) }
     var replayPos by remember { mutableIntStateOf(0) }
     var replayPlaying by remember { mutableStateOf(false) }
+    var replayWindowStart by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(state.frozen, state.sim, state.replayEnabled) {
         replayPlaying = false
+        replayWindowStart = null
         if (!state.frozen || !state.replayEnabled) { replay = null; return@LaunchedEffect }
         val sim = state.sim
         val opened = withContext(Dispatchers.IO) {
@@ -262,6 +267,7 @@ fun NetworkScreen(
             } ?: return@launch
             if (fresh.size == 0 || !state.frozen || state.sim != sim) return@launch
             val current = replay
+            if (toEnd) replayWindowStart = null
             replayPos = if (toEnd || current == null || current.size == 0) fresh.size - 1
                 else fresh.indexAt(current.elapsedAt(replayPos.coerceIn(0, current.size - 1)))
             replay = fresh
@@ -422,16 +428,31 @@ fun NetworkScreen(
                                 // else the live history, around the reading shown.
                                 val center = snap.takenAtElapsedMs
                                 val r = replay
-                                val points = if (sim == state.sim && replayRound != null && r != null)
-                                    remember(r, center) { r.thputBetween(center - THPUT_BEFORE_MS, center + THPUT_AFTER_MS) }
-                                else state.thputBySim[sim].orEmpty()
+                                val isReplayingPage = sim == state.sim && replayRound != null && r != null
+                                val pinnedStart = if (isReplayingPage) replayWindowStart else null
+                                val points = if (isReplayingPage) {
+                                    if (pinnedStart != null) {
+                                        remember(r, pinnedStart) {
+                                            r.thputBetween(pinnedStart - THPUT_GAP_MS, pinnedStart + THPUT_WINDOW_MS + THPUT_GAP_MS)
+                                        }
+                                    } else {
+                                        remember(r, center) { r.thputBetween(center - THPUT_BEFORE_MS, center + THPUT_AFTER_MS) }
+                                    }
+                                } else state.thputBySim[sim].orEmpty()
+                                val onThputSeek: ((Long, Long) -> Unit)? = if (isReplayingPage) {
+                                    { targetMs, winStart ->
+                                        replayPlaying = false
+                                        replayWindowStart = winStart
+                                        replayPos = r.nearestIndexAt(targetMs)
+                                    }
+                                } else null
                                 val pageGnbBits = if (sim == 2) gnbBitsSim2 else gnbBitsSim1
                                 androidx.compose.runtime.CompositionLocalProvider(
                                     LocalSnapSignalBars provides (sim == state.sim && replayRound != null)
                                 ) {
                                     NetworkContent(snap, pageState, servingHidden, if (thputHidden) emptyList() else points,
                                         endcSeparate, pageGnbBits, anchor.takeIf { page == pagerState.currentPage },
-                                        uplinkHidden = uplinkHidden)
+                                        uplinkHidden = uplinkHidden, thputWindowStart = pinnedStart, onThputSeek = onThputSeek)
                                 }
                             }
                         }
@@ -469,12 +490,12 @@ fun NetworkScreen(
             ReplayBar(
                 size = r.size, pos = replayPos, elapsedMs = r.elapsedAt(replayPos.coerceIn(0, r.size - 1)),
                 playing = replayPlaying,
-                onPos = { replayPlaying = false; replayPos = it.coerceIn(0, r.size - 1) },
+                onPos = { replayPlaying = false; replayWindowStart = null; replayPos = it.coerceIn(0, r.size - 1) },
                 onDragStart = { extendReplay() },
                 onPlay = {
                     haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                     if (replayPlaying) replayPlaying = false
-                    else { if (replayPos >= r.size - 1) replayPos = 0; replayPlaying = true }
+                    else { replayWindowStart = null; if (replayPos >= r.size - 1) replayPos = 0; replayPlaying = true }
                 },
                 modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp).padding(bottom = floatingControlBottom(12.dp))
             )
@@ -621,7 +642,8 @@ private fun testStatus(r: TrafficTest.Run): String {
 @Composable
 private fun NetworkContent(
     snap: NetworkSnapshot, state: NetworkMonitor.State, servingHidden: Boolean, thput: List<ThputPoint>,
-    endcSeparate: Boolean = true, gnbBits: Int = 22, anchor: ScrollAnchor? = null, uplinkHidden: Boolean = false
+    endcSeparate: Boolean = true, gnbBits: Int = 22, anchor: ScrollAnchor? = null, uplinkHidden: Boolean = false,
+    thputWindowStart: Long? = null, onThputSeek: ((Long, Long) -> Unit)? = null
 ) {
     val p = "${snap.sim}:"
     // While the Uplink card shows, the tables leave out PHY UL and the
@@ -655,7 +677,7 @@ private fun NetworkContent(
     // DIAG only: QMI has no throughput (hidden on WCDMA).
     if (state.diagEnabled && thput.isNotEmpty() && snap.mode != ServiceMode.WCDMA) {
         Column(Modifier.scrollAnchor(anchor, "${p}thput")) {
-            ThroughputCard(thput, snap.takenAtElapsedMs)
+            ThroughputCard(thput, snap.takenAtElapsedMs, windowStartMs = thputWindowStart, onSeek = onThputSeek)
         }
     }
     // Below the chart (kept when the menu hides the chart).

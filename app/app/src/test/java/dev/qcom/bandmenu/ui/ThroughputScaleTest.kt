@@ -43,4 +43,18 @@ class ThroughputScaleTest {
         assertEquals(10, niceStep(40.0))
         assertEquals(20, niceStep(40.0001))
     }
+
+    @Test
+    fun timeAtXMapsPointerPositionAcrossVisibleWindow() {
+        val start = 500_000L
+        // Total width 224 px with 12 px inset on each side -> 200 px plot width.
+        assertEquals(start, timeAtX(12f, 224f, 12f, start))
+        assertEquals(start + 60_000L, timeAtX(112f, 224f, 12f, start))
+        assertEquals(start + 120_000L, timeAtX(212f, 224f, 12f, start))
+        // Touching inside the padding or past the edges clamps to the window bounds.
+        assertEquals(start, timeAtX(0f, 224f, 12f, start))
+        assertEquals(start, timeAtX(-20f, 224f, 12f, start))
+        assertEquals(start + 120_000L, timeAtX(224f, 224f, 12f, start))
+        assertEquals(start + 120_000L, timeAtX(300f, 224f, 12f, start))
+    }
 }

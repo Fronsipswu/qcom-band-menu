@@ -188,6 +188,16 @@ class ReplaySession(private val entries: List<Entry>) {
         return lo
     }
 
+    /** The sample closest in time to [elapsedMs] (0 if empty). */
+    fun nearestIndexAt(elapsedMs: Long): Int {
+        if (entries.isEmpty() || elapsedMs <= entries[0].elapsedMs) return 0
+        val i = indexAt(elapsedMs)
+        if (i + 1 < entries.size && entries[i + 1].elapsedMs - elapsedMs < elapsedMs - entries[i].elapsedMs) {
+            return i + 1
+        }
+        return i
+    }
+
     private val rounds = object : LinkedHashMap<Long, ReplayRound?>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, ReplayRound?>?) = size > 64
     }
