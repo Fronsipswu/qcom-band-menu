@@ -479,6 +479,16 @@ class MainActivity : ComponentActivity() {
                                         modemState = initModemState
                                         if (initModemState.sim2Available) sim2BindRetries = 0
                                     }
+                                    // A finished re-init re-syncs the checkbox pages against
+                                    // the state now on screen, landed or not: with data-class
+                                    // equality (a rejected band change, a SIM that never came
+                                    // up, a failed re-read) they would otherwise keep the
+                                    // user's desired ticks. After the swap, so nothing is
+                                    // re-synced against a stale state.
+                                    if (!freshInit) {
+                                        refreshKey0++
+                                        refreshKey1++
+                                    }
                                     if (initNrIndependentSupported != null && nrIndependentSupported == null) {
                                         nrIndependentSupported = initNrIndependentSupported
                                     }
