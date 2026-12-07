@@ -363,21 +363,29 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                // Full init runs only while no modem state is loaded. A reconnect
-                // (isReady false -> true inside sendRequest) happens while a user
-                // operation holds modemLock; re-running init then would slip a
-                // sim_set between that operation's commands and send the rest to
-                // the other SIM. Init also takes the lock, so the two never overlap.
-                // Bumped to run init again (SIM 2 turned on/off or inserted/removed).
+                // Init runs on a fresh start (nothing loaded yet) and again on a
+                // re-init request (a SIM was enabled, inserted, or its bind
+                // recovered). A re-init keeps the loaded state on screen instead
+                // of flashing a loading page: the fresh state lands in one piece.
+                // A reconnect (isReady false -> true inside sendRequest) still
+                // never re-runs init: it happens while a user operation holds
+                // modemLock, and re-running init then would slip a sim_set between
+                // that operation's commands and send the rest to the other SIM.
+                // Init also takes the lock, so the two never overlap.
                 var initGeneration by daemonHolder.initGeneration
                 var sim2BindRetries by daemonHolder.sim2BindRetries
                 LaunchedEffect(daemonManager.isReady.value, initGeneration) {
-                    if (daemonManager.isReady.value && modemState == null && !daemonHolder.initInFlight) {
+                    if (daemonManager.isReady.value && !daemonHolder.initInFlight) {
+                        val freshInit = modemState == null
+                        if (!freshInit && !daemonHolder.reinitPending) return@LaunchedEffect
+                        daemonHolder.reinitPending = false
                         daemonHolder.initInFlight = true
                         scope.launch {
                             try {
                                 modemLock.withLock {
-                                    isLoading = true
+                                    // The loading screen only on a fresh start; a
+                                    // re-init refreshes behind the visible pages.
+                                    if (freshInit) isLoading = true
                                     var initModemState: ModemState? = null
                                     var initErrorTitle: String? = null
                                     var initError: String? = null
@@ -479,10 +487,14 @@ class MainActivity : ComponentActivity() {
                                         errorMessage = initError
                                         showErrorDialog = true
                                     }
-                                    isLoading = false
+                                    if (freshInit) isLoading = false
                                 }
                             } finally {
                                 daemonHolder.initInFlight = false
+                                // A re-init requested while this one ran (a
+                                // pull-to-refresh inside the window): the effect
+                                // skipped it; re-key it now the lock is free.
+                                if (daemonHolder.reinitPending) initGeneration++
                             }
                         }
                     }
@@ -539,7 +551,9 @@ class MainActivity : ComponentActivity() {
                         if ((status == SimSlotStatus.ACTIVE) != current.sim2Available) {
                             if (status == current.sim2Status) sim2BindRetries++
                             AppLog.i(TAG, "SIM 2 card status ${current.sim2Status} -> $status, re-initialising")
-                            modemState = null
+                            // reinitPending, not modemState = null: keep the pages
+                            // on screen while init re-reads everything.
+                            daemonHolder.reinitPending = true
                             initGeneration++
                         } else {
                             modemState = current.copy(sim2Status = status)
@@ -1337,8 +1351,15 @@ class MainActivity : ComponentActivity() {
                                     val s1 = settledStatuses?.getOrNull(0)
                                     val s2 = settledStatuses?.getOrNull(1)
                                     if (anyEnabled) {
+                                        // A SIM came on: re-read everything (its state, both
+                                        // SIM labels). reinitPending, not modemState = null:
+                                        // the pages keep showing the old state until the
+                                        // fresh one lands, so Apply doesn't flash a loading
+                                        // screen. No refreshKey bump either: against the
+                                        // stale state it would blink the just-ticked power
+                                        // checkbox back off until init lands.
                                         sim2BindRetries = 0
-                                        modemState = null
+                                        daemonHolder.reinitPending = true
                                         initGeneration++
                                     } else if (s1 != null && s2 != null) {
                                         modemState = modemState?.copy(
@@ -1346,9 +1367,9 @@ class MainActivity : ComponentActivity() {
                                             sim2Status = s2,
                                             sim2Available = s2 == SimSlotStatus.ACTIVE && 1 !in updatedPoweredOff
                                         )
+                                        refreshKey0++
+                                        refreshKey1++
                                     }
-                                    refreshKey0++
-                                    refreshKey1++
                                 } else {
                                     if (slot == 0) refreshKey0++ else refreshKey1++
                                 }

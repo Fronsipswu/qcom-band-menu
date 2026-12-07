@@ -65,6 +65,9 @@ class DaemonHolder(val daemonManager: DaemonManager, val diagClient: DiagClient,
     var dataSlotVerifyJob: Job? = null
     var loadedSimLabelsKey: Triple<SimSlotStatus, SimSlotStatus, Boolean>? = null
     var initInFlight = false
+    /** A re-init was requested (a SIM enabled, or SIM 2's status flipped) while
+     *  one is already running; the next effect keying runs it. */
+    var reinitPending = false
 
     override fun onCleared() {
         // Off the main thread: stopBlocking() waits for any in-flight request,
