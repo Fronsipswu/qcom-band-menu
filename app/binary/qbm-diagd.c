@@ -81,7 +81,7 @@
 #include "nas_session.h"   /* the data session's APN, QoS class and AMBR */
 #include "efs_lock.h"      /* the LTE EARFCN-only lock (EFS items) */
 
-#define HELPER_VERSION "1.22.40"
+#define HELPER_VERSION "1.22.41"
 #define SOCKET_NAME "qbm_diagd"
 #define WATCHDOG_MS 15000             /* app polls every ~1 s; tolerates stalls */
 #define DIAG_PROC_MSM 0
@@ -540,8 +540,11 @@ static struct live_cell live_s[SIMS][SLOTS];
 static int b179_scells_s[SIMS];
 #define b179_scells (b179_scells_s[sim])
 /* With B179 reporting SCells, one unmeasured this long has been released
- * (shorter than HOLD_MS, which bridges idle paging-cycle gaps). */
-#define SCELL_GONE_MS 3000
+ * (shorter than HOLD_MS, which bridges idle paging-cycle gaps). B193 serves
+ * every radio frame (~10 ms) and B179 names configured SCells about every
+ * 200 ms, so 2 s is still ~200 missed B193 rounds without risk of dropping
+ * a live one (deepest measured X70 gap: 816 ms, B193-only idle). */
+#define SCELL_GONE_MS 2000
 #define LIVE_MS 3000
 
 /* Idle: the modem measures once per paging cycle (1.28 or 2.56 s), so many
