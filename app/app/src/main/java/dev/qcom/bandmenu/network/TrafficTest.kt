@@ -1,6 +1,8 @@
 package dev.qcom.bandmenu.network
 
 import android.content.Context
+import android.net.TrafficStats
+import android.os.Process
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -63,6 +65,7 @@ class TrafficTest private constructor(context: Context) {
     val run: StateFlow<Run> = _run
 
     private var job: Job? = null
+    private val runGen = AtomicLong()
     private val open = ConcurrentHashMap.newKeySet<HttpURLConnection>()
     private val bytes = AtomicLong()
     @Volatile private var lastError: String? = null
@@ -81,30 +84,44 @@ class TrafficTest private constructor(context: Context) {
         if (!(c.url.startsWith("https://") || c.url.startsWith("http://"))) return false
         lastError = null
         bytes.set(0)
+        val gen = runGen.incrementAndGet()
         val endAt = if (c.seconds > 0) System.nanoTime() + c.seconds * 1_000_000_000L else 0L
         _run.value = Run(true, c.upload, remaining = remaining(endAt))
         job = scope.launch {
+            val now0 = System.nanoTime()
+            val uid = Process.myUid()
+            val uploadMeter = if (c.upload) {
+                UploadMeter(RATE_WINDOW_NANOS) { TrafficStats.getUidTxBytes(uid) }.also {
+                    it.start(now0, bytes.get())
+                }
+            } else null
+            val dlWindow = if (!c.upload) {
+                RateWindow(RATE_WINDOW_NANOS).also { it.add(now0, bytes.get()) }
+            } else null
             val workers = List(c.streams.coerceIn(1, MAX_STREAMS)) { launch { stream(c, endAt) } }
-            val window = RateWindow(RATE_WINDOW_NANOS)
-            window.add(System.nanoTime(), bytes.get())
             while (isActive) {
                 delay(SAMPLE_MILLIS)
                 val now = System.nanoTime()
                 if (endAt != 0L && now >= endAt) break
-                _run.value = Run(true, c.upload, window.add(now, bytes.get()),
-                    remaining(endAt), lastError)
+                val mbps = uploadMeter?.sample(now, bytes.get()) ?: dlWindow!!.add(now, bytes.get())
+                if (isActive && runGen.get() == gen) {
+                    _run.value = Run(true, c.upload, mbps, remaining(endAt), lastError)
+                }
             }
             workers.forEach { it.cancel() }
             closeAll()
-            _run.value = Run(false, c.upload, error = lastError)
+            if (runGen.get() == gen) {
+                _run.value = Run(false, c.upload, error = lastError)
+            }
         }
         return true
     }
 
     fun stop() {
+        runGen.incrementAndGet()
         job?.cancel()
-        closeAll()
         _run.value = Run(false, _config.value.upload, error = lastError)
+        scope.launch { closeAll() }
     }
 
     private fun remaining(endAt: Long) =
@@ -189,6 +206,11 @@ class TrafficTest private constructor(context: Context) {
 internal class RateWindow(private val windowNanos: Long) {
     private val samples = ArrayDeque<Pair<Long, Long>>()
 
+    fun reset(atNanos: Long, bytes: Long) {
+        samples.clear()
+        samples.addLast(atNanos to bytes)
+    }
+
     /** Adds a sample and returns Mbps over the window ending at [atNanos]. */
     fun add(atNanos: Long, bytes: Long): Double {
         samples.addLast(atNanos to bytes)
@@ -197,5 +219,90 @@ internal class RateWindow(private val windowNanos: Long) {
         val (startAt, startBytes) = samples.first()
         val elapsed = atNanos - startAt
         return if (elapsed <= 0) 0.0 else (bytes - startBytes) * 8_000.0 / elapsed
+    }
+}
+
+/**
+ * Measures upload Mbps from kernel IP-egress counters (`TrafficStats.getUidTxBytes`,
+ * counted after TCP congestion control / pacing) so filling multi-stream kernel
+ * send buffers (`SO_SNDBUF`) cannot cause a 2-3x overshoot during the first 1-2 s.
+ *
+ * Handles Android 14+ TrafficStats rate-limit caching by holding the last rate
+ * across unchanged polls until a full [windowNanos] stall decays to 0, and falls
+ * back to [writtenBytes] (re-baselined after prefill) on ROMs where TrafficStats
+ * is unsupported or stuck constant.
+ */
+internal class UploadMeter(
+    private val windowNanos: Long,
+    private val readTxBytes: () -> Long
+) {
+    private val window = RateWindow(windowNanos)
+    private var txBase: Long = -1L
+    private var lastTx: Long = -1L
+    private var lastTxChangeAt: Long = 0L
+    private var sawTxAdvance = false
+    private var useFallback = false
+    private var lastRate = 0.0
+    private var startAt: Long = 0L
+    private var refWrittenAt: Long = -1L
+    private var refWrittenBytes: Long = 0L
+
+    fun start(nowNanos: Long, initialWritten: Long) {
+        startAt = nowNanos
+        lastTxChangeAt = nowNanos
+        refWrittenAt = -1L
+        refWrittenBytes = initialWritten
+        val tx = readTxBytes()
+        if (tx < 0L) {
+            useFallback = true
+            window.reset(nowNanos, initialWritten)
+        } else {
+            txBase = tx
+            lastTx = tx
+            window.reset(nowNanos, 0L)
+        }
+    }
+
+    fun sample(nowNanos: Long, writtenBytes: Long): Double {
+        if (useFallback) {
+            lastRate = window.add(nowNanos, writtenBytes)
+            return lastRate
+        }
+        val tx = readTxBytes()
+        if (tx < 0L || tx < txBase) {
+            switchToFallback(nowNanos, writtenBytes)
+            return lastRate
+        }
+        if (tx > lastTx) {
+            sawTxAdvance = true
+            lastTx = tx
+            lastTxChangeAt = nowNanos
+            lastRate = window.add(nowNanos, tx - txBase)
+            return lastRate
+        }
+        // tx == lastTx: could be Android 14+ cache hit, a real stall, or a ROM
+        // whose getUidTxBytes returns a stuck constant (e.g. 0).
+        if (!sawTxAdvance) {
+            val halfWindow = windowNanos / 2L
+            if (refWrittenAt < 0L && nowNanos - startAt >= halfWindow) {
+                // Capture post-prefill writtenBytes around 1 s so a stalled offline
+                // socket (which prefilled SO_SNDBUF then stopped) never triggers fallback.
+                refWrittenAt = nowNanos
+                refWrittenBytes = writtenBytes
+            } else if (refWrittenAt >= 0L && nowNanos - refWrittenAt >= halfWindow && writtenBytes > refWrittenBytes) {
+                switchToFallback(nowNanos, writtenBytes)
+                return lastRate
+            }
+        }
+        if (nowNanos - lastTxChangeAt >= windowNanos) {
+            lastRate = window.add(nowNanos, tx - txBase)
+        }
+        return lastRate
+    }
+
+    private fun switchToFallback(nowNanos: Long, writtenBytes: Long) {
+        useFallback = true
+        window.reset(nowNanos, writtenBytes)
+        lastRate = 0.0
     }
 }
