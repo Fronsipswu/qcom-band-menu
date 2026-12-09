@@ -13,7 +13,9 @@ private data class LteBandPlan(
     val firstEarfcn: Int,
     val lastEarfcn: Int,
     val downlinkLowMhz: Double,
-    val uplinkLowMhz: Double?
+    val uplinkLowMhz: Double?,
+    /** Number of paired UL channels when shorter than the DL span (e.g. B66: 700 vs 900, B70: 150 vs 250). */
+    val uplinkChannels: Int? = null
 )
 
 private val LTE_BAND_PLANS = listOf(
@@ -62,11 +64,11 @@ private val LTE_BAND_PLANS = listOf(
     LteBandPlan(46, 46790, 54539, 5150.0, 5150.0),
     LteBandPlan(48, 55240, 56739, 3550.0, 3550.0),
     LteBandPlan(65, 65536, 66435, 2110.0, 1920.0),
-    LteBandPlan(66, 66436, 67335, 2110.0, 1710.0),
+    LteBandPlan(66, 66436, 67335, 2110.0, 1710.0, uplinkChannels = 700),
     LteBandPlan(67, 67336, 67535, 738.0, null),
     LteBandPlan(68, 67536, 67835, 753.0, 698.0),
     LteBandPlan(69, 67836, 68335, 2570.0, null),
-    LteBandPlan(70, 68336, 68585, 1995.0, 1695.0),
+    LteBandPlan(70, 68336, 68585, 1995.0, 1695.0, uplinkChannels = 150),
     LteBandPlan(71, 68586, 68935, 617.0, 663.0),
     LteBandPlan(72, 68936, 68985, 461.0, 451.0),
     LteBandPlan(73, 68986, 69035, 460.0, 450.0),
@@ -84,10 +86,12 @@ fun lteBandForEarfcn(earfcn: Int): Int? =
 fun lteFrequenciesForEarfcn(earfcn: Int): RadioFrequencies? {
     val plan = LTE_BAND_PLANS.firstOrNull { earfcn in it.firstEarfcn..it.lastEarfcn }
         ?: return null
-    val offsetMhz = (earfcn - plan.firstEarfcn) / 10.0
+    val channelOffset = earfcn - plan.firstEarfcn
+    val offsetMhz = channelOffset / 10.0
+    val ulInRange = plan.uplinkChannels == null || channelOffset < plan.uplinkChannels
     return RadioFrequencies(
         downlinkMhz = plan.downlinkLowMhz + offsetMhz,
-        uplinkMhz = plan.uplinkLowMhz?.plus(offsetMhz)
+        uplinkMhz = if (ulInRange) plan.uplinkLowMhz?.plus(offsetMhz) else null
     )
 }
 
