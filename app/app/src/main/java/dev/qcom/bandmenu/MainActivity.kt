@@ -152,7 +152,7 @@ class MainActivity : ComponentActivity() {
                 var cellLockRefreshKey by daemonHolder.cellLockRefreshKey
                 var cellLockSelectedSim by daemonHolder.cellLockSelectedSim
                 var nrIndependentSupported by daemonHolder.nrIndependentSupported
-                var nrModeSettable by daemonHolder.nrModeSettable
+                var nrModeRejectedSlots by daemonHolder.nrModeRejectedSlots
                 var bandFilter by remember { mutableStateOf(BandFilterState()) }
                 var quickSelectHidden by remember { mutableStateOf(false) }
                 var simToggleHidden by remember { mutableStateOf(false) }
@@ -377,6 +377,13 @@ class MainActivity : ComponentActivity() {
                 // modemLock, and re-running init then would slip a sim_set between
                 // that operation's commands and send the rest to the other SIM.
                 // Init also takes the lock, so the two never overlap.
+                fun reconcilePoweredOff(s1: SimSlotStatus, s2: SimSlotStatus) {
+                    val updated = poweredOffByApp.toMutableSet()
+                    if (s1 == SimSlotStatus.ACTIVE || s1 == SimSlotStatus.DISABLED) updated.remove(0)
+                    if (s2 == SimSlotStatus.ACTIVE || s2 == SimSlotStatus.DISABLED) updated.remove(1)
+                    if (updated != poweredOffByApp) poweredOffByApp = updated
+                }
+
                 var initGeneration by daemonHolder.initGeneration
                 var sim2BindRetries by daemonHolder.sim2BindRetries
                 LaunchedEffect(daemonManager.isReady.value, initGeneration) {
@@ -438,17 +445,22 @@ class MainActivity : ComponentActivity() {
                                                 return@withContext
                                             }
                                             val sim1State = sim1Parsed.simState ?: SimState()
-                                            val hardware = sim1Parsed.hardware ?: HardwareBands()
+                                            val hardware = sim1Parsed.hardware?.takeIf { it.hasHardware }
+                                            if (hardware == null) {
+                                                initErrorTitle = getString(R.string.msg_init_failed)
+                                                initError = "Failed to read modem hardware bands"
+                                                AppLog.e(TAG, "Init: daemon returned null/empty hardware bands")
+                                                return@withContext
+                                            }
                                             val sim1CellLock = sim1Parsed.cellLockState ?: CellLockState()
                                             val sim1PlmnLock = sim1Parsed.plmnLockState ?: PlmnLockState()
 
-                                            // Read NR independent capability from daemon response
+                                            // Daemon's live NR capability probe is authoritative over cached DataStore.
                                             val nrCap = sim1Parsed.nrIndependentCapability
                                             if (nrCap != null && nrCap.checked && nrCap.independentLockSupported != null) {
-                                                if (nrIndependentSupported == null) {
-                                                    initNrIndependentSupported = nrCap.independentLockSupported
-                                                    AppLog.i(TAG, "NR independent supported (daemon): ${nrCap.independentLockSupported}")
-                                                    // Persist to DataStore
+                                                initNrIndependentSupported = nrCap.independentLockSupported
+                                                if (nrIndependentSupported != nrCap.independentLockSupported) {
+                                                    AppLog.i(TAG, "NR independent supported (daemon): ${nrCap.independentLockSupported} (cached=$nrIndependentSupported)")
                                                     launch {
                                                         BandPreferences.setNrIndependentSupported(
                                                             bandDataStore, nrCap.independentLockSupported
@@ -482,6 +494,8 @@ class MainActivity : ComponentActivity() {
                                     // C4: Back on Main dispatcher - update Compose state
                                     if (initModemState != null) {
                                         modemState = initModemState
+                                        reconcilePoweredOff(initModemState.sim1Status, initModemState.sim2Status)
+                                        nrModeRejectedSlots = emptySet()
                                         if (initModemState.sim2Available) sim2BindRetries = 0
                                     }
                                     // A finished re-init re-syncs the checkbox pages against
@@ -494,7 +508,7 @@ class MainActivity : ComponentActivity() {
                                         refreshKey0++
                                         refreshKey1++
                                     }
-                                    if (initNrIndependentSupported != null && nrIndependentSupported == null) {
+                                    if (initNrIndependentSupported != null) {
                                         nrIndependentSupported = initNrIndependentSupported
                                     }
                                     if (initError != null) {
@@ -544,9 +558,16 @@ class MainActivity : ComponentActivity() {
                 // so an unreadable status at startup (UNKNOWN) doesn't stop later checks.
                 fun recheckSim2() {
                     refreshActiveDataSlot()
-                    if (modemState == null || isLoading) return
+                    if (modemState == null) {
+                        if (!isLoading && daemonManager.isReady.value && !daemonHolder.initInFlight && !showErrorDialog) {
+                            initGeneration++
+                        }
+                        return
+                    }
+                    if (isLoading) return
                     scope.launch {
                         val (status1, status) = withContext(Dispatchers.IO) { daemonHolder.networkMonitor.simStatuses() }
+                        reconcilePoweredOff(status1, status)
                         if (status1 != SimSlotStatus.UNKNOWN && modemState != null && status1 != modemState?.sim1Status) {
                             AppLog.i(TAG, "SIM 1 card status ${modemState?.sim1Status} -> $status1")
                             modemState = modemState?.copy(sim1Status = status1)
@@ -1099,7 +1120,7 @@ class MainActivity : ComponentActivity() {
                     },
                     cellLockRefreshKey = cellLockRefreshKey,
                     nrIndependentSupported = nrIndependentSupported,
-                    nrModeSettable = nrModeSettable,
+                    nrModeRejectedSlots = nrModeRejectedSlots,
                     simLabels = simLabels,
                     bandFilter = bandFilter,
                     onSaveFilter = { state ->
@@ -1147,304 +1168,362 @@ class MainActivity : ComponentActivity() {
                         scope.launch { BandPreferences.setNrModeHidden(bandDataStore, hidden) }
                     },
                     onApply = apply@{ slot, state, simPower ->
-                        val curModem = modemState
-                        val curSim1On = curModem?.sim1Available == true && 0 !in poweredOffByApp
-                        val curSim2On = curModem?.sim2Available == true && 1 !in poweredOffByApp
-                        val sim1Target = simPower.sim1?.takeIf { it != curSim1On }
-                        val sim2Target = simPower.sim2?.takeIf { it != curSim2On }
-                        val powerChanges = buildList {
-                            sim1Target?.let { add(0 to it) }
-                            sim2Target?.let { add(1 to it) }
+                        if (daemonHolder.applyInFlight.value) {
+                            AppLog.d(TAG, "Apply: already in flight, ignoring duplicate tap")
+                            return@apply
                         }
-                        val dataSlotTarget = simPower.dataSlot?.takeIf { target ->
-                            target in 0..1 &&
-                                target != activeDataSlot &&
-                                (if (target == 0) sim1Target != false else sim2Target != false)
-                        }
-                        val hasSimOrDataChanges = powerChanges.isNotEmpty() || dataSlotTarget != null
-
-                        if (!hasSimOrDataChanges && sim2Unavailable(slot + 1)) return@apply
-
-                        val curSimState = if (slot == 0) curModem?.sim1 else curModem?.sim2
-                        val hwPreview = curModem?.hardware
-                        val checked = hwPreview?.let { BandValidator.validateSimState(state, it) } ?: state
-                        val bandsChanged = curSimState == null ||
-                            checked.ratMask != curSimState.ratMask ||
-                            checked.gsmBands != curSimState.gsmBands ||
-                            checked.wcdmaBands != curSimState.wcdmaBands ||
-                            checked.lteBands != curSimState.lteBands ||
-                            checked.nrNsaBands != curSimState.nrNsaBands ||
-                            checked.nrSaBands != curSimState.nrSaBands ||
-                            (checked.nrMode != NrMode.UNKNOWN && checked.nrMode != curSimState.nrMode) ||
-                            (checked.usageMode != UsageMode.UNKNOWN && checked.usageMode != curSimState.usageMode)
-                        val slotCurrentlyOn = if (slot == 0) curSim1On else curSim2On
-                        val applyBands = slotCurrentlyOn && (!hasSimOrDataChanges || bandsChanged)
-
-                        // A RAT lock with no band for any of its RATs is rejected by
-                        // the modem; say why instead of sending it.
-                        if (applyBands) {
-                            BandValidator.noBandsForRatLock(checked)?.let {
-                                snackbarIsError = true
-                                snackbarMessage = it
-                                return@apply
-                            }
-                        }
-                        if (dataSlotTarget != null) {
-                            daemonHolder.dataSlotVerifyJob?.cancel()
-                            daemonHolder.dataSlotVerifyJob = null
-                        }
+                        daemonHolder.applyInFlight.value = true
                         scope.launch {
-                            modemLock.withLock {
-                                val sim = slot + 1
-                                var firstError: DaemonError? = null
-                                var newState: SimState? = null
-                                var errorMsg: String? = null
-                                var nrModeRejected = false
-                                val powerErrors = mutableListOf<String>()
-                                var anyPowerSucceeded = false
-                                var anyEnabled = false
-                                var settledStatuses: List<SimSlotStatus>? = null
-                                val updatedPoweredOff = poweredOffByApp.toMutableSet()
-                                var dataSlotSwitched = false
-                                var dataSlotError: String? = null
+                            try {
+                                modemLock.withLock {
+                                    val sim = slot + 1
+                                    val curModem = modemState
+                                    val curSim1On = curModem?.sim1Available == true && 0 !in poweredOffByApp
+                                    val curSim2On = curModem?.sim2Available == true && 1 !in poweredOffByApp
+                                    val sim1Target = simPower.sim1?.takeIf { it != curSim1On }
+                                    val sim2Target = simPower.sim2?.takeIf { it != curSim2On }
+                                    val powerChanges = buildList {
+                                        sim1Target?.let { add(0 to it) }
+                                        sim2Target?.let { add(1 to it) }
+                                    }
+                                    val dataSlotTarget = simPower.dataSlot?.takeIf { target ->
+                                        target in 0..1 &&
+                                            target != activeDataSlot &&
+                                            (if (target == 0) sim1Target != false else sim2Target != false)
+                                    }
+                                    val hasSimOrDataChanges = powerChanges.isNotEmpty() || dataSlotTarget != null
 
-                                withContext(Dispatchers.IO) {
+                                    if (!hasSimOrDataChanges && sim2Unavailable(sim)) return@withLock
+
+                                    val curSimState = if (slot == 0) curModem?.sim1 else curModem?.sim2
+                                    val hwPreview = curModem?.hardware?.takeIf { it.hasHardware }
+                                    val checked = hwPreview?.let { BandValidator.validateSimState(state, it) } ?: state
+                                    val bandsChanged = curSimState == null ||
+                                        checked.ratMask != curSimState.ratMask ||
+                                        checked.gsmBands != curSimState.gsmBands ||
+                                        checked.wcdmaBands != curSimState.wcdmaBands ||
+                                        checked.lteBands != curSimState.lteBands ||
+                                        checked.nrNsaBands != curSimState.nrNsaBands ||
+                                        checked.nrSaBands != curSimState.nrSaBands ||
+                                        (checked.nrMode != NrMode.UNKNOWN && checked.nrMode != curSimState.nrMode) ||
+                                        (checked.usageMode != UsageMode.UNKNOWN && checked.usageMode != curSimState.usageMode)
+                                    // Qualcomm modems keep subscription 1 bound even when SIM 1 is off,
+                                    // so changing bands on an off SIM 1 is intentional and allowed;
+                                    // SIM 2 requires a bound subscription (sim2Available).
+                                    val canSendBandsForSlot = slot == 0 || curModem?.sim2Available == true
+                                    val applyBands = canSendBandsForSlot && (!hasSimOrDataChanges || bandsChanged)
+
+                                    if (!applyBands && !hasSimOrDataChanges) {
+                                        return@withLock
+                                    }
+
                                     if (applyBands) {
-                                        try {
-                                            // I3: Validate bands against hardware before sending
-                                            val hw = modemState?.hardware
-                                            val validatedState = if (hw != null)
-                                                BandValidator.validateSimState(state, hw) else state
-
-                                            val simResp = JsonStateParser.parseResponse(daemonManager.simSet(sim))
-                                            // C2: If simSet fails, abort early
-                                            if (!simResp.ok) {
-                                                errorMsg = simResp.error?.message ?: getString(R.string.msg_select_sim_failed, sim)
-                                            } else {
-                                                val hasNrHardware = hw != null && hw.nr.isNotEmpty()
-                                                val useIndependentLock = nrIndependentSupported == true
-                                                // The NR mode only when it changes, so a modem that
-                                                // can't set it (the X55) doesn't fail every Apply.
-                                                val modeCmd = if (hasNrHardware && nrModeSettable &&
-                                                    validatedState.nrMode != NrMode.UNKNOWN &&
-                                                    validatedState.nrMode != simResp.simState?.nrMode
-                                                ) JsonRequestBuilder.modeSet(validatedState.nrMode) else null
-                                                // The RAT only when it changes, and before the bands: on some
-                                                // phones (Galaxy S25 Edge) a RAT write resets the band
-                                                // preferences to all bands, so the band writes must follow it.
-                                                // Every other write is also sent only when it differs from
-                                                // the modem's state, so changing the NR bands doesn't
-                                                // rewrite the LTE or WCDMA masks. A modem state that can't
-                                                // be read (no RAT) counts as "all changed", and so does a
-                                                // RAT write, since it can reset the bands.
-                                                val current = simResp.simState?.takeIf { it.ratMask.isNotEmpty() }
-                                                val currentRats = current?.ratMask
-                                                val ratCmd = if (validatedState.ratMask != currentRats)
-                                                    JsonRequestBuilder.ratSet(validatedState.ratMask) else null
-                                                val sendAll = current == null || ratCmd != null
-                                                val commands = buildList {
-                                                    ratCmd?.let { add(it) }
-                                                    if (sendAll || validatedState.gsmBands != current!!.gsmBands)
-                                                        add(JsonRequestBuilder.gsmSet(validatedState.gsmBands))
-                                                    if (sendAll || validatedState.wcdmaBands != current!!.wcdmaBands)
-                                                        add(JsonRequestBuilder.wcdmaSet(validatedState.wcdmaBands))
-                                                    if (sendAll || validatedState.lteBands != current!!.lteBands)
-                                                        add(JsonRequestBuilder.lteSet(validatedState.lteBands))
-                                                    if (hasNrHardware) {
-                                                        if (useIndependentLock) {
-                                                            if (sendAll || validatedState.nrNsaBands != current!!.nrNsaBands)
-                                                                add(JsonRequestBuilder.nrNsaSet(validatedState.nrNsaBands))
-                                                            if (sendAll || validatedState.nrSaBands != current!!.nrSaBands)
-                                                                add(JsonRequestBuilder.nrSaSet(validatedState.nrSaBands))
-                                                        } else if (sendAll || validatedState.nrNsaBands != current!!.nrNsaBands) {
-                                                            add(JsonRequestBuilder.nrSet(validatedState.nrNsaBands))
-                                                        }
-                                                        modeCmd?.let { add(it) }
-                                                    }
-                                                    if (validatedState.usageMode != UsageMode.UNKNOWN &&
-                                                        (current == null || validatedState.usageMode != current.usageMode)
-                                                    ) {
-                                                        add(JsonRequestBuilder.usagePrefSet(validatedState.usageMode))
-                                                    }
-                                                }
-
-                                                // C2: Check every response's ok field, collect first error
-                                                var lastResp: DaemonResponse = simResp
-                                                for (cmd in commands) {
-                                                    lastResp = JsonStateParser.parseResponse(daemonManager.sendRequest(cmd))
-                                                    // A rejected NR mode change greys the NR mode row
-                                                    // out instead of failing the Apply.
-                                                    if (!lastResp.ok && cmd === modeCmd) {
-                                                        nrModeRejected = true
-                                                    } else if (!lastResp.ok && firstError == null) {
-                                                        firstError = lastResp.error
-                                                    }
-                                                }
-                                                // Give the modem time to apply changes before re-reading state.
-                                                // The GET after each SET may read stale data if the modem hasn't
-                                                // fully applied the change yet (especially for RAT mask changes).
-                                                delay(200)
-                                                val queryResp = JsonStateParser.parseResponse(daemonManager.query())
-                                                newState = queryResp.simState ?: lastResp.simState
-                                            }
-                                        } catch (e: Exception) {
-                                            errorMsg = getString(R.string.msg_apply_failed, e.message)
-                                            AppLog.e(TAG, "Apply SIM $sim: error", e)
-                                        }
-                                    }
-
-                                    if (powerChanges.isNotEmpty()) {
-                                        val succeededPowerChanges = mutableListOf<Pair<Int, Boolean>>()
-                                        for ((targetSlot, enable) in powerChanges) {
-                                            val res = ActiveDataSim.setSimEnabled(applicationContext, targetSlot, enable)
-                                            if (res.ok) {
-                                                anyPowerSucceeded = true
-                                                succeededPowerChanges += targetSlot to enable
-                                                if (enable) {
-                                                    anyEnabled = true
-                                                    updatedPoweredOff.remove(targetSlot)
-                                                } else {
-                                                    updatedPoweredOff.add(targetSlot)
-                                                }
-                                            } else {
-                                                powerErrors += "SIM ${targetSlot + 1}: ${res.error ?: "unknown"}"
-                                            }
-                                        }
-                                        if (anyPowerSucceeded) {
-                                            // Poll UIM card status until toggled SIMs settle (enabling takes longer).
-                                            val maxAttempts = if (anyEnabled) 25 else 15
-                                            var allSettled = false
-                                            for (attempt in 1..maxAttempts) {
-                                                delay(300)
-                                                val statuses = daemonHolder.networkMonitor.simStatuses()
-                                                settledStatuses = statuses
-                                                allSettled = succeededPowerChanges.all { (targetSlot, enable) ->
-                                                    val st = statuses.getOrElse(targetSlot) { SimSlotStatus.UNKNOWN }
-                                                    if (enable) st == SimSlotStatus.ACTIVE
-                                                    else st == SimSlotStatus.DISABLED || st == SimSlotStatus.NO_SIM
-                                                }
-                                                if (allSettled) break
-                                            }
-                                            if (!allSettled) {
-                                                val finalStatuses = settledStatuses
-                                                for ((targetSlot, enable) in succeededPowerChanges) {
-                                                    val st = finalStatuses?.getOrElse(targetSlot) { SimSlotStatus.UNKNOWN }
-                                                        ?: SimSlotStatus.UNKNOWN
-                                                    val settled = if (enable) st == SimSlotStatus.ACTIVE
-                                                        else st == SimSlotStatus.DISABLED || st == SimSlotStatus.NO_SIM
-                                                    if (!settled && st != SimSlotStatus.UNKNOWN) {
-                                                        AppLog.w(TAG, "Apply: SIM ${targetSlot + 1} did not settle (enable=$enable, status=$st)")
-                                                        powerErrors += "SIM ${targetSlot + 1}: did not ${if (enable) "enable" else "disable"} ($st)"
-                                                        if (enable && st == SimSlotStatus.NO_SIM) {
-                                                            updatedPoweredOff.add(targetSlot)
-                                                        } else if (!enable && st == SimSlotStatus.ACTIVE) {
-                                                            updatedPoweredOff.remove(targetSlot)
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            settledStatuses?.forEachIndexed { idx, st ->
-                                                if (st == SimSlotStatus.ACTIVE || st == SimSlotStatus.DISABLED) {
-                                                    updatedPoweredOff.remove(idx)
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    // Data slot switch runs after QMI (acknowledged, pass or fail)
-                                    // and any Active slot (SIM on/off) changes have settled.
-                                    if (dataSlotTarget != null) {
-                                        val res = ActiveDataSim.switchDataSlot(applicationContext, dataSlotTarget)
-                                        if (res.ok) {
-                                            dataSlotSwitched = true
-                                        } else {
-                                            dataSlotError = res.error ?: "unknown"
-                                        }
-                                    }
-                                }
-                                // C4: Back on Main dispatcher - update Compose state
-                                // Always increment refreshKey to force LaunchedEffect re-sync,
-                                // even when the modem state is unchanged (e.g. command rejected).
-                                // Without this, SimState data-class equality suppresses the
-                                // re-sync and checkboxes stay in the user's desired state.
-                                poweredOffByApp = updatedPoweredOff
-                                if (newState != null) {
-                                    modemState = if (slot == 0)
-                                        modemState?.copy(sim1 = newState) ?: ModemState(sim1 = newState)
-                                    else
-                                        modemState?.copy(sim2 = newState) ?: ModemState(sim2 = newState)
-                                }
-                                if (anyPowerSucceeded || dataSlotTarget != null) {
-                                    refreshActiveDataSlot()
-                                }
-                                if (dataSlotSwitched && dataSlotTarget != null) {
-                                    // Catch OEM frameworks that revert defaultDataSubId a few seconds later.
-                                    daemonHolder.dataSlotVerifyJob = scope.launch {
-                                        delay(4000)
-                                        val current = ActiveDataSim.readActiveDataSlot()
-                                        activeDataSlot = current
-                                        if (current != null && current != dataSlotTarget) {
+                                        if (hwPreview == null) {
+                                            snackbarIsWarning = false
                                             snackbarIsError = true
-                                            snackbarMessage = getString(R.string.msg_active_slot_reverted)
+                                            snackbarMessage = "Hardware bands not loaded"
+                                            return@withLock
+                                        }
+                                        if (checked.ratMask.isEmpty()) {
+                                            snackbarIsWarning = false
+                                            snackbarIsError = true
+                                            snackbarMessage = "Select at least one RAT"
+                                            return@withLock
+                                        }
+                                        // A RAT lock with no band for any of its RATs is rejected by
+                                        // the modem; say why instead of sending it.
+                                        BandValidator.noBandsForRatLock(checked)?.let {
+                                            snackbarIsWarning = false
+                                            snackbarIsError = true
+                                            snackbarMessage = it
+                                            return@withLock
                                         }
                                     }
-                                }
-                                if (anyPowerSucceeded) {
-                                    val s1 = settledStatuses?.getOrNull(0)
-                                    val s2 = settledStatuses?.getOrNull(1)
-                                    if (anyEnabled) {
-                                        // A SIM came on: re-read everything (its state, both
-                                        // SIM labels). reinitPending, not modemState = null:
-                                        // the pages keep showing the old state until the
-                                        // fresh one lands, so Apply doesn't flash a loading
-                                        // screen. No refreshKey bump either: against the
-                                        // stale state it would blink the just-ticked power
-                                        // checkbox back off until init lands.
-                                        sim2BindRetries = 0
-                                        daemonHolder.reinitPending = true
-                                        initGeneration++
-                                    } else if (s1 != null && s2 != null) {
-                                        modemState = modemState?.copy(
-                                            sim1Status = s1,
-                                            sim2Status = s2,
-                                            sim2Available = s2 == SimSlotStatus.ACTIVE && 1 !in updatedPoweredOff
-                                        )
+                                    if (dataSlotTarget != null) {
+                                        daemonHolder.dataSlotVerifyJob?.cancel()
+                                        daemonHolder.dataSlotVerifyJob = null
+                                    }
+
+                                    var firstError: DaemonError? = null
+                                    var newState: SimState? = null
+                                    var errorMsg: String? = null
+                                    var queryRefreshWarning: String? = null
+                                    var nrModeRejected = false
+                                    val powerErrors = mutableListOf<String>()
+                                    var anyPowerSucceeded = false
+                                    var anyEnabled = false
+                                    var settledStatuses: List<SimSlotStatus>? = null
+                                    val updatedPoweredOff = poweredOffByApp.toMutableSet()
+                                    var dataSlotSwitched = false
+                                    var dataSlotError: String? = null
+
+                                    withContext(Dispatchers.IO) {
+                                        if (applyBands) {
+                                            try {
+                                                // I3: Validate bands against hardware before sending
+                                                val hw = hwPreview!!
+                                                val validatedState = BandValidator.validateSimState(state, hw)
+
+                                                val simResp = JsonStateParser.parseResponse(daemonManager.simSet(sim))
+                                                // C2: If simSet fails, abort early
+                                                if (!simResp.ok) {
+                                                    errorMsg = simResp.error?.message ?: getString(R.string.msg_select_sim_failed, sim)
+                                                } else {
+                                                    val hasNrHardware = hw.nr.isNotEmpty()
+                                                    val useIndependentLock = nrIndependentSupported == true
+                                                    val nrModeCanSet = slot !in nrModeRejectedSlots
+                                                    // The NR mode only when it changes, so a modem that
+                                                    // can't set it (the X55) doesn't fail every Apply.
+                                                    val modeCmd = if (hasNrHardware && nrModeCanSet &&
+                                                        validatedState.nrMode != NrMode.UNKNOWN &&
+                                                        validatedState.nrMode != simResp.simState?.nrMode
+                                                    ) JsonRequestBuilder.modeSet(validatedState.nrMode) else null
+                                                    // The RAT only when it changes, and before the bands: on some
+                                                    // phones (Galaxy S25 Edge) a RAT write resets the band
+                                                    // preferences to all bands, so the band writes must follow it.
+                                                    // Every other write is also sent only when it differs from
+                                                    // the modem's state, so changing the NR bands doesn't
+                                                    // rewrite the LTE or WCDMA masks. A modem state that can't
+                                                    // be read (no RAT) counts as "all changed", and so does a
+                                                    // RAT write, since it can reset the bands.
+                                                    val current = simResp.simState?.takeIf { simResp.stateValid && it.ratMask.isNotEmpty() }
+                                                    val currentRats = current?.ratMask
+                                                    val ratCmd = if (validatedState.ratMask != currentRats)
+                                                        JsonRequestBuilder.ratSet(validatedState.ratMask) else null
+                                                    val sendAll = current == null || ratCmd != null
+                                                    val commands = buildList {
+                                                        ratCmd?.let { add(it) }
+                                                        if (sendAll || current == null || validatedState.gsmBands != current.gsmBands)
+                                                            add(JsonRequestBuilder.gsmSet(validatedState.gsmBands))
+                                                        if (sendAll || current == null || validatedState.wcdmaBands != current.wcdmaBands)
+                                                            add(JsonRequestBuilder.wcdmaSet(validatedState.wcdmaBands))
+                                                        if (sendAll || current == null || validatedState.lteBands != current.lteBands)
+                                                            add(JsonRequestBuilder.lteSet(validatedState.lteBands))
+                                                        if (hasNrHardware) {
+                                                            if (useIndependentLock) {
+                                                                if (sendAll || current == null || validatedState.nrNsaBands != current.nrNsaBands)
+                                                                    add(JsonRequestBuilder.nrNsaSet(validatedState.nrNsaBands))
+                                                                if (sendAll || current == null || validatedState.nrSaBands != current.nrSaBands)
+                                                                    add(JsonRequestBuilder.nrSaSet(validatedState.nrSaBands))
+                                                            } else if (sendAll || current == null || validatedState.nrNsaBands != current.nrNsaBands) {
+                                                                add(JsonRequestBuilder.nrSet(validatedState.nrNsaBands))
+                                                            }
+                                                            modeCmd?.let { add(it) }
+                                                        }
+                                                        if (validatedState.usageMode != UsageMode.UNKNOWN &&
+                                                            (current == null || validatedState.usageMode != current.usageMode)
+                                                        ) {
+                                                            add(JsonRequestBuilder.usagePrefSet(validatedState.usageMode))
+                                                        }
+                                                    }
+
+                                                    // C2: Check every response's ok field, collect first error
+                                                    var lastValidState: SimState? = simResp.simState?.takeIf { simResp.stateValid }
+                                                    for (cmd in commands) {
+                                                        val cmdResp = JsonStateParser.parseResponse(daemonManager.sendRequest(cmd))
+                                                        if (cmdResp.ok && cmdResp.stateValid && cmdResp.simState != null) {
+                                                            lastValidState = cmdResp.simState
+                                                        }
+                                                        // A modem-rejected NR mode change greys the NR mode row
+                                                        // out for this SIM instead of failing the Apply; transport
+                                                        // or daemon errors are treated as normal command errors.
+                                                        if (!cmdResp.ok && cmd === modeCmd && cmdResp.error?.stage == "modem_rejected") {
+                                                            nrModeRejected = true
+                                                        } else if (!cmdResp.ok && firstError == null) {
+                                                            firstError = cmdResp.error
+                                                        }
+                                                    }
+                                                    // Give the modem time to apply changes before re-reading state.
+                                                    // The GET after each SET may read stale data if the modem hasn't
+                                                    // fully applied the change yet (especially for RAT mask changes).
+                                                    delay(200)
+                                                    val queryResp = JsonStateParser.parseResponse(daemonManager.query())
+                                                    if (queryResp.ok && queryResp.stateValid && queryResp.simState != null) {
+                                                        newState = queryResp.simState
+                                                    } else {
+                                                        newState = lastValidState
+                                                        queryRefreshWarning = queryResp.error?.message?.ifBlank { null }
+                                                            ?: "State refresh failed"
+                                                        AppLog.w(
+                                                            TAG,
+                                                            "Apply SIM $sim: post-apply query invalid (ok=${queryResp.ok}, valid=${queryResp.stateValid}, err=${queryResp.error?.message})"
+                                                        )
+                                                    }
+                                                }
+                                            } catch (e: Exception) {
+                                                errorMsg = getString(R.string.msg_apply_failed, e.message)
+                                                AppLog.e(TAG, "Apply SIM $sim: error", e)
+                                            }
+                                        }
+
+                                        if (powerChanges.isNotEmpty()) {
+                                            val succeededPowerChanges = mutableListOf<Pair<Int, Boolean>>()
+                                            for ((targetSlot, enable) in powerChanges) {
+                                                val res = ActiveDataSim.setSimEnabled(applicationContext, targetSlot, enable)
+                                                if (res.ok) {
+                                                    anyPowerSucceeded = true
+                                                    succeededPowerChanges += targetSlot to enable
+                                                    if (enable) {
+                                                        anyEnabled = true
+                                                        updatedPoweredOff.remove(targetSlot)
+                                                    } else {
+                                                        updatedPoweredOff.add(targetSlot)
+                                                    }
+                                                } else {
+                                                    powerErrors += "SIM ${targetSlot + 1}: ${res.error ?: "unknown"}"
+                                                }
+                                            }
+                                            if (anyPowerSucceeded) {
+                                                // Poll UIM card status until toggled SIMs settle (enabling takes longer).
+                                                val maxAttempts = if (anyEnabled) 25 else 15
+                                                var allSettled = false
+                                                for (attempt in 1..maxAttempts) {
+                                                    delay(300)
+                                                    val statuses = daemonHolder.networkMonitor.simStatuses()
+                                                    settledStatuses = statuses
+                                                    allSettled = succeededPowerChanges.all { (targetSlot, enable) ->
+                                                        val st = statuses.getOrElse(targetSlot) { SimSlotStatus.UNKNOWN }
+                                                        if (enable) st == SimSlotStatus.ACTIVE
+                                                        else st == SimSlotStatus.DISABLED || st == SimSlotStatus.NO_SIM
+                                                    }
+                                                    if (allSettled) break
+                                                }
+                                                if (!allSettled) {
+                                                    val finalStatuses = settledStatuses
+                                                    for ((targetSlot, enable) in succeededPowerChanges) {
+                                                        val st = finalStatuses?.getOrElse(targetSlot) { SimSlotStatus.UNKNOWN }
+                                                            ?: SimSlotStatus.UNKNOWN
+                                                        val settled = if (enable) st == SimSlotStatus.ACTIVE
+                                                            else st == SimSlotStatus.DISABLED || st == SimSlotStatus.NO_SIM
+                                                        if (!settled && st != SimSlotStatus.UNKNOWN) {
+                                                            AppLog.w(TAG, "Apply: SIM ${targetSlot + 1} did not settle (enable=$enable, status=$st)")
+                                                            powerErrors += "SIM ${targetSlot + 1}: did not ${if (enable) "enable" else "disable"} ($st)"
+                                                            if (enable && st == SimSlotStatus.NO_SIM) {
+                                                                updatedPoweredOff.add(targetSlot)
+                                                            } else if (!enable && st == SimSlotStatus.ACTIVE) {
+                                                                updatedPoweredOff.remove(targetSlot)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                settledStatuses?.forEachIndexed { idx, st ->
+                                                    if (st == SimSlotStatus.ACTIVE || st == SimSlotStatus.DISABLED) {
+                                                        updatedPoweredOff.remove(idx)
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // Data slot switch runs after QMI (acknowledged, pass or fail)
+                                        // and any Active slot (SIM on/off) changes have settled.
+                                        if (dataSlotTarget != null) {
+                                            val res = ActiveDataSim.switchDataSlot(applicationContext, dataSlotTarget)
+                                            if (res.ok) {
+                                                dataSlotSwitched = true
+                                            } else {
+                                                dataSlotError = res.error ?: "unknown"
+                                            }
+                                        }
+                                    }
+                                    // C4: Back on Main dispatcher - update Compose state
+                                    // Always increment refreshKey to force LaunchedEffect re-sync,
+                                    // even when the modem state is unchanged (e.g. command rejected).
+                                    // Without this, SimState data-class equality suppresses the
+                                    // re-sync and checkboxes stay in the user's desired state.
+                                    poweredOffByApp = updatedPoweredOff
+                                    if (newState != null) {
+                                        modemState = if (slot == 0)
+                                            modemState?.copy(sim1 = newState) ?: ModemState(sim1 = newState)
+                                        else
+                                            modemState?.copy(sim2 = newState) ?: ModemState(sim2 = newState)
+                                    }
+                                    if (anyPowerSucceeded || dataSlotTarget != null) {
+                                        refreshActiveDataSlot()
+                                    }
+                                    if (dataSlotSwitched && dataSlotTarget != null) {
+                                        // Catch OEM frameworks that revert defaultDataSubId a few seconds later.
+                                        daemonHolder.dataSlotVerifyJob = scope.launch {
+                                            delay(4000)
+                                            val current = ActiveDataSim.readActiveDataSlot()
+                                            activeDataSlot = current
+                                            if (current != null && current != dataSlotTarget) {
+                                                snackbarIsWarning = false
+                                                snackbarIsError = true
+                                                snackbarMessage = getString(R.string.msg_active_slot_reverted)
+                                            }
+                                        }
+                                    }
+                                    if (anyPowerSucceeded) {
+                                        val s1 = settledStatuses?.getOrNull(0)
+                                        val s2 = settledStatuses?.getOrNull(1)
+                                        if (anyEnabled) {
+                                            // A SIM came on: re-read everything (its state, both
+                                            // SIM labels). reinitPending, not modemState = null:
+                                            // the pages keep showing the old state until the
+                                            // fresh one lands, so Apply doesn't flash a loading
+                                            // screen. No refreshKey bump either: against the
+                                            // stale state it would blink the just-ticked power
+                                            // checkbox back off until init lands.
+                                            sim2BindRetries = 0
+                                            daemonHolder.reinitPending = true
+                                            initGeneration++
+                                        } else if (s1 != null && s2 != null) {
+                                            modemState = modemState?.copy(
+                                                sim1Status = s1,
+                                                sim2Status = s2,
+                                                sim2Available = s2 == SimSlotStatus.ACTIVE && 1 !in updatedPoweredOff
+                                            )
+                                            refreshKey0++
+                                            refreshKey1++
+                                        }
+                                    } else if (dataSlotTarget != null) {
                                         refreshKey0++
                                         refreshKey1++
+                                    } else {
+                                        if (slot == 0) refreshKey0++ else refreshKey1++
                                     }
-                                } else if (dataSlotTarget != null) {
-                                    refreshKey0++
-                                    refreshKey1++
-                                } else {
-                                    if (slot == 0) refreshKey0++ else refreshKey1++
-                                }
-                                if (nrModeRejected) {
-                                    nrModeSettable = false
-                                    AppLog.i(TAG, "Apply SIM $sim: NR mode change rejected, NR mode read-only")
-                                }
-                                val powerErrText = powerErrors.takeIf { it.isNotEmpty() }?.joinToString("; ")
-                                snackbarIsError = errorMsg != null || firstError != null || powerErrText != null || dataSlotError != null
-                                // Bands applied, only the NR mode refused: a warning, not an error.
-                                snackbarIsWarning = !snackbarIsError && nrModeRejected
-                                snackbarMessage = when {
-                                    errorMsg != null -> errorMsg
-                                    powerErrText != null -> getString(R.string.msg_sim_power_failed, powerErrText)
-                                    dataSlotError != null -> getString(R.string.msg_active_slot_failed, dataSlotError)
-                                    firstError != null -> {
-                                        val msg = firstError.message
-                                        val rejected = firstError.rejectedBands
-                                        if (rejected != null && rejected.isNotEmpty())
-                                            "$msg (rejected: $rejected)" else msg
+                                    if (nrModeRejected) {
+                                        nrModeRejectedSlots = nrModeRejectedSlots + slot
+                                        AppLog.i(TAG, "Apply SIM $sim: NR mode change rejected, NR mode read-only for SIM $sim")
                                     }
-                                    nrModeRejected -> getString(R.string.bands_applied_nr_refused)
-                                    !applyBands && !anyPowerSucceeded && dataSlotSwitched && dataSlotTarget != null ->
-                                        getString(R.string.msg_active_slot_switched, dataSlotTarget + 1)
-                                    !applyBands && anyPowerSucceeded -> getString(R.string.msg_sim_power_updated)
-                                    else -> getString(R.string.bands_applied_sim, sim)
+                                    val stageErrors = buildList {
+                                        errorMsg?.let { add(it) }
+                                        firstError?.let { err ->
+                                            val rejected = err.rejectedBands
+                                            add(
+                                                if (rejected != null && rejected.isNotEmpty())
+                                                    "${err.message} (rejected: $rejected)" else err.message
+                                            )
+                                        }
+                                        if (powerErrors.isNotEmpty()) {
+                                            add(getString(R.string.msg_sim_power_failed, powerErrors.joinToString("; ")))
+                                        }
+                                        dataSlotError?.let {
+                                            add(getString(R.string.msg_active_slot_failed, it))
+                                        }
+                                    }
+                                    snackbarIsError = stageErrors.isNotEmpty()
+                                    // Partial success (yellow): e.g. bands applied but NR mode refused
+                                    // or post-apply state refresh failed.
+                                    snackbarIsWarning = !snackbarIsError &&
+                                        (nrModeRejected || queryRefreshWarning != null)
+                                    snackbarMessage = when {
+                                        stageErrors.isNotEmpty() -> stageErrors.joinToString("; ")
+                                        nrModeRejected -> getString(R.string.bands_applied_nr_refused)
+                                        queryRefreshWarning != null ->
+                                            "${getString(R.string.bands_applied_sim, sim)} ($queryRefreshWarning)"
+                                        !applyBands && !anyPowerSucceeded && dataSlotSwitched && dataSlotTarget != null ->
+                                            getString(R.string.msg_active_slot_switched, dataSlotTarget + 1)
+                                        !applyBands && anyPowerSucceeded -> getString(R.string.msg_sim_power_updated)
+                                        applyBands -> getString(R.string.bands_applied_sim, sim)
+                                        else -> getString(R.string.msg_sim_power_updated)
+                                    }
+                                    if (!snackbarIsError) {
+                                        AppLog.i(TAG, "Apply SIM $sim: success (bands=$applyBands, power=$powerChanges, dataSlot=$dataSlotTarget)")
+                                    }
                                 }
-                                if (!snackbarIsError) {
-                                    AppLog.i(TAG, "Apply SIM $sim: success (bands=$applyBands, power=$powerChanges, dataSlot=$dataSlotTarget)")
-                                }
+                            } finally {
+                                daemonHolder.applyInFlight.value = false
                             }
                         }
                     },
@@ -1608,6 +1687,10 @@ class MainActivity : ComponentActivity() {
                                             // wrong SIM's tab.
                                             if (parsed.sim != sim) {
                                                 errorMsg = getString(R.string.msg_refresh_no_sim, sim)
+                                                return@withContext
+                                            }
+                                            if (!parsed.stateValid || parsed.simState == null) {
+                                                errorMsg = parsed.error?.message ?: getString(R.string.msg_refresh_failed)
                                                 return@withContext
                                             }
                                             newState = parsed.simState

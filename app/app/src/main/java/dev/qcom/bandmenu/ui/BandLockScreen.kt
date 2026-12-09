@@ -143,7 +143,7 @@ fun BandLockScreen(
     onReattach: () -> Unit = {},
     nrIndependentSupported: Boolean? = null,
     /** False once the modem rejected an NR mode change: the row only shows the mode. */
-    nrModeSettable: Boolean = true,
+    nrModeRejectedSlots: Set<Int> = emptySet(),
     simLabels: List<String> = listOf("SIM 1", "SIM 2"),
     bandFilter: BandFilterState = BandFilterState(),
     onSaveFilter: (BandFilterState) -> Unit = {},
@@ -340,7 +340,7 @@ fun BandLockScreen(
                                     onSelectDataSlot = { selectedDataSlot = it },
                                     showUsageSetting = !usageSettingHidden,
                                     showNrMode = !nrModeHidden,
-                                    nrModeSettable = nrModeSettable
+                                    nrModeSettable = slot !in nrModeRejectedSlots
                                 )
                             }
                         }

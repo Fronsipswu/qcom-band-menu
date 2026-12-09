@@ -76,7 +76,10 @@ data class HardwareBands(
     val wcdma: Set<Int> = emptySet(),
     val lte: Set<Int> = emptySet(),
     val nr: Set<Int> = emptySet()
-)
+) {
+    val hasHardware: Boolean
+        get() = gsm.isNotEmpty() || wcdma.isNotEmpty() || lte.isNotEmpty() || nr.isNotEmpty()
+}
 
 data class LteCellLockEntry(
     val pci: Int = 0,
@@ -188,6 +191,7 @@ data class DaemonResponse(
     val ok: Boolean,
     val error: DaemonError?,
     val simState: SimState?,
+    val stateValid: Boolean = false,
     val hardware: HardwareBands?,
     val cellLockState: CellLockState?,
     val plmnLockState: PlmnLockState? = null,
@@ -333,7 +337,9 @@ object JsonStateParser {
             ok = response.optBoolean("ok", false),
             error = if (errorJson != null) parseError(errorJson) else null,
             simState = if (stateJson != null) parseSimState(stateJson) else null,
-            hardware = if (stateJson != null) parseHardware(stateJson) else null,
+            stateValid = stateJson?.optBoolean("valid", false) == true,
+            hardware = if (stateJson != null && stateJson.optJSONObject("hardware") != null)
+                parseHardware(stateJson) else null,
             cellLockState = if (stateJson != null) parseCellLockState(stateJson) else null,
             plmnLockState = if (stateJson != null) parsePlmnLockState(stateJson) else null,
             nrIndependentCapability = if (stateJson != null) parseNrIndependentCapability(stateJson) else null,

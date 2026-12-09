@@ -127,6 +127,18 @@ class JsonStateParserTest {
         val parsed = JsonStateParser.parseResponse(resp)
 
         assertEquals(SimState(), parsed.simState)
+        assertFalse(parsed.stateValid)
+        assertNull(parsed.hardware)
+    }
+
+    @Test
+    fun parseResponse_nullHardwareYieldsNullAndHasHardwareReflectsBands() {
+        val state = sampleState(1).put("hardware", JSONObject.NULL)
+        val parsed = JsonStateParser.parseResponse(sampleResponse("query", true, state))
+        assertTrue(parsed.stateValid)
+        assertNull(parsed.hardware)
+        assertFalse(HardwareBands().hasHardware)
+        assertTrue(HardwareBands(lte = setOf(3)).hasHardware)
     }
 
     @Test
