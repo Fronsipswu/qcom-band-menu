@@ -42,7 +42,6 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.More
-import top.yukonga.miuix.kmp.menu.WindowIconDropdownMenu
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowListPopup
 
@@ -136,7 +135,7 @@ fun InfoScreen(
         }
         }
 
-        WindowIconDropdownMenu(
+        OverflowMenu(
             entries = listOf(
                 DropdownEntry(
                     items = buildList {

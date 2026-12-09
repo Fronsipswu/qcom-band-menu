@@ -137,7 +137,6 @@ import top.yukonga.miuix.kmp.icon.extended.More
 import top.yukonga.miuix.kmp.icon.extended.Pause
 import top.yukonga.miuix.kmp.icon.extended.Play
 import top.yukonga.miuix.kmp.icon.extended.Unlock
-import top.yukonga.miuix.kmp.menu.WindowIconDropdownMenu
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.Locale
 
@@ -732,7 +731,7 @@ fun NetworkScreen(
                     tint = if (state.frozen) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onBackground
                 )
             }
-            WindowIconDropdownMenu(
+            OverflowMenu(
                 // Features, logs, then what the page shows (dividers between).
                 entries = listOf(
                     DropdownEntry(items = listOf(
