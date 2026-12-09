@@ -69,10 +69,15 @@ class DaemonHolder(val daemonManager: DaemonManager, val diagClient: DiagClient,
     var reinitPending = false
 
     override fun onCleared() {
-        // Off the main thread: stopBlocking() waits for any in-flight request,
-        // sends shutdown and runs pkill. A no-op if Back already stopped it.
-        // The DIAG helper is stopped too (it would also exit by itself once
-        // it's no longer polled).
-        Thread { networkMonitor.stopDiagBlocking(); daemonManager.stopBlocking() }.start()
+        // Off the main thread: stopBlocking() waits briefly for any in-flight
+        // request, sends shutdown and kills our owned daemon PID. A no-op if
+        // Back already stopped it. Both stops run independently so a failure in
+        // one never skips stopping the other.
+        Thread {
+            runCatching { networkMonitor.stopDiagBlocking() }
+                .onFailure { AppLog.w("QcomBand", "onCleared: stopDiagBlocking failed", it) }
+            runCatching { daemonManager.stopBlocking() }
+                .onFailure { AppLog.w("QcomBand", "onCleared: stopBlocking failed", it) }
+        }.start()
     }
 }

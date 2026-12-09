@@ -4,6 +4,9 @@ import android.content.Context
 import android.os.Build
 import dev.qcom.bandmenu.network.NetworkMonitor
 import java.io.File
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -158,18 +161,27 @@ object DebugLogExporter {
         }
     }.trimEnd()
 
-    private fun readTail(file: File): String? {
+    internal fun readTail(file: File): String? {
         if (!file.exists() || !file.isFile) return null
         return try {
-            val len = file.length()
-            if (len <= 0L) return null
-            if (len <= MAX_STDERR_BYTES) {
-                file.readText(Charsets.UTF_8)
-            } else {
-                file.inputStream().use { ins ->
-                    ins.skip(len - MAX_STDERR_BYTES)
-                    "...(truncated)...\n" + ins.readBytes().toString(Charsets.UTF_8)
+            RandomAccessFile(file, "r").use { raf ->
+                val len = raf.length()
+                if (len <= 0L) return null
+                val truncated = len > MAX_STDERR_BYTES
+                val toRead = minOf(len, MAX_STDERR_BYTES.toLong()).toInt()
+                if (truncated) raf.seek(len - toRead)
+                val buf = ByteArray(toRead)
+                var offset = 0
+                while (offset < toRead) {
+                    val n = raf.read(buf, offset, toRead - offset)
+                    if (n <= 0) break
+                    offset += n
                 }
+                val decoder = Charsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPLACE)
+                    .onUnmappableCharacter(CodingErrorAction.REPLACE)
+                val text = decoder.decode(ByteBuffer.wrap(buf, 0, offset)).toString()
+                if (truncated) "...(truncated)...\n$text" else text
             }
         } catch (e: Exception) {
             "(failed to read ${file.name}: ${e.message})"

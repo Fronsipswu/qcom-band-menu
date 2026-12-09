@@ -4,8 +4,10 @@ import androidx.compose.ui.res.stringResource
 import dev.qcom.bandmenu.DisplayScale
 import dev.qcom.bandmenu.R
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -92,6 +94,7 @@ fun MainScreen(
     errorDialogTitle: String,
     errorDialogMessage: String,
     onDismissErrorDialog: () -> Unit,
+    onErrorRetry: (() -> Unit)? = null,
     snackbarHostState: top.yukonga.miuix.kmp.basic.SnackbarHostState,
     snackbarMessage: String?,
     snackbarIsError: Boolean,
@@ -416,11 +419,30 @@ fun MainScreen(
                     summary = errorDialogMessage,
                     onDismissRequest = onDismissErrorDialog,
                     content = {
-                        top.yukonga.miuix.kmp.basic.TextButton(
-                            text = stringResource(R.string.common_ok),
-                            onClick = onDismissErrorDialog,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        if (onErrorRetry != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                top.yukonga.miuix.kmp.basic.TextButton(
+                                    text = stringResource(R.string.common_ok),
+                                    onClick = onDismissErrorDialog,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                top.yukonga.miuix.kmp.basic.TextButton(
+                                    text = stringResource(R.string.common_retry),
+                                    onClick = onErrorRetry,
+                                    modifier = Modifier.weight(1f),
+                                    colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColorsPrimary()
+                                )
+                            }
+                        } else {
+                            top.yukonga.miuix.kmp.basic.TextButton(
+                                text = stringResource(R.string.common_ok),
+                                onClick = onDismissErrorDialog,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 )
             }

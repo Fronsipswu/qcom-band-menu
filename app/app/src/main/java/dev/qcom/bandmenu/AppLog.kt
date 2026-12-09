@@ -10,17 +10,29 @@ object AppLog {
     var debugEnabled = false
 
     private const val MAX_LOG_LEN = 3800
+    internal const val MAX_KEEP_LINE_CHARS = 4096
+    internal const val MAX_TOTAL_CHARS = 2 * 1024 * 1024
     private const val MAX_LINES = 4000
     private const val MAX_TRACE_FRAMES = 8
 
     private val lines = ArrayDeque<String>()
+    private var totalChars = 0
     private val time = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
 
     private fun keep(level: Char, tag: String, msg: String, tr: Throwable? = null) {
+        val cappedMsg = if (msg.length <= MAX_KEEP_LINE_CHARS) {
+            msg
+        } else {
+            msg.substring(0, MAX_KEEP_LINE_CHARS) + "… (truncated, ${msg.length} chars)"
+        }
         val detail = tr?.let { formatThrowable(it) } ?: ""
         synchronized(lines) {
-            if (lines.size >= MAX_LINES) lines.removeFirst()
-            lines.addLast("${time.format(Date())} $level $tag: $msg$detail")
+            val entry = "${time.format(Date())} $level $tag: $cappedMsg$detail"
+            while (lines.isNotEmpty() && (lines.size >= MAX_LINES || totalChars + entry.length > MAX_TOTAL_CHARS)) {
+                totalChars -= lines.removeFirst().length
+            }
+            lines.addLast(entry)
+            totalChars += entry.length
         }
     }
 
@@ -45,7 +57,10 @@ object AppLog {
     fun lineCount(): Int = synchronized(lines) { lines.size }
 
     fun clear() {
-        synchronized(lines) { lines.clear() }
+        synchronized(lines) {
+            lines.clear()
+            totalChars = 0
+        }
     }
 
     /**

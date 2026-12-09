@@ -30,4 +30,19 @@ class QbmStorageTest {
         assertEquals("'/storage/emulated/0/QBM/Debug/a.txt'", QbmStorage.shellQuote("/storage/emulated/0/QBM/Debug/a.txt"))
         assertEquals("'it'\\''s.txt'", QbmStorage.shellQuote("it's.txt"))
     }
+
+    @Test
+    fun parseRootListingFiltersSortsNewestFirstAndHandlesSpaces() {
+        val lines = listOf(
+            "1700000100 /storage/emulated/0/QBM/replay/older.csv",
+            "1700000300 /storage/emulated/0/QBM/replay/newest log.CSV",
+            "1700000200 /storage/emulated/0/QBM/replay/ignore.txt",
+            "not-a-timestamp /storage/emulated/0/QBM/replay/bad.csv",
+            "1700000250 /storage/emulated/0/QBM/replay/middle.csv"
+        )
+        assertEquals(
+            listOf("newest log.CSV", "middle.csv", "older.csv"),
+            QbmStorage.parseRootListing(lines, ".csv")
+        )
+    }
 }

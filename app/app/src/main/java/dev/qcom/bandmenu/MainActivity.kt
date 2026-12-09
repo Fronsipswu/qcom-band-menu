@@ -92,12 +92,18 @@ class MainActivity : ComponentActivity() {
         // Intercept back gesture: stop the daemon synchronously before
         // letting the activity finish. This guarantees the daemon is killed
         // even though onDestroy is not reliably called by the system.
+        val backClosing = java.util.concurrent.atomic.AtomicBoolean(false)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (!backClosing.compareAndSet(false, true)) return
                 Thread {
-                    daemonHolder.networkMonitor.stopDiagBlocking()
-                    daemonManager.stopBlocking()
-                    runOnUiThread { finish() }
+                    runCatching { daemonHolder.networkMonitor.stopDiagBlocking() }
+                        .onFailure { AppLog.w(TAG, "Back: stopDiagBlocking failed", it) }
+                    runCatching { daemonManager.stopBlocking() }
+                        .onFailure { AppLog.w(TAG, "Back: stopBlocking failed", it) }
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) finish()
+                    }
                 }.start()
             }
         })
@@ -1624,6 +1630,16 @@ class MainActivity : ComponentActivity() {
                     errorDialogTitle = errorTitle,
                     errorDialogMessage = errorMessage,
                     onDismissErrorDialog = { showErrorDialog = false },
+                    onErrorRetry = {
+                        showErrorDialog = false
+                        if (modemState == null) isLoading = true
+                        if (daemonManager.isReady.value) {
+                            daemonHolder.reinitPending = true
+                            initGeneration++
+                        } else {
+                            daemonManager.retry()
+                        }
+                    },
                     snackbarHostState = snackbarHostState,
                     snackbarMessage = snackbarMessage,
                     snackbarIsError = snackbarIsError,

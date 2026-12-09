@@ -1,6 +1,7 @@
 package dev.qcom.bandmenu
 
 import java.security.SecureRandom
+import java.util.Locale
 
 /**
  * Shared-token authentication helpers (F3, daemon v4.6.0).
@@ -42,5 +43,11 @@ object DaemonAuth {
     fun isValidToken(token: String): Boolean {
         if (token.length != TOKEN_HEX_LENGTH) return false
         return token.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+    }
+
+    /** Returns the canonical lowercase 32-hex token, or null if invalid. */
+    fun normalizeToken(token: String?): String? {
+        if (token == null || !isValidToken(token)) return null
+        return token.lowercase(Locale.US)
     }
 }

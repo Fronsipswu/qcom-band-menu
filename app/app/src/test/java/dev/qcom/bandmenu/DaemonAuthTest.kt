@@ -52,4 +52,15 @@ class DaemonAuthTest {
         assertFalse(DaemonAuth.isValidToken("0123456789abcdef0123456789abcde-"))
         assertFalse(DaemonAuth.isValidToken("0123456789abcdef0123456789abcde "))
     }
+
+    @Test
+    fun normalizeToken_lowercasesValidAndRejectsInvalid() {
+        assertEquals(
+            "abcdef0123456789abcdef0123456789",
+            DaemonAuth.normalizeToken("ABCDEF0123456789AbCdEf0123456789")
+        )
+        assertEquals(null, DaemonAuth.normalizeToken(null))
+        assertEquals(null, DaemonAuth.normalizeToken("short"))
+        assertEquals(null, DaemonAuth.normalizeToken("g".repeat(32)))
+    }
 }

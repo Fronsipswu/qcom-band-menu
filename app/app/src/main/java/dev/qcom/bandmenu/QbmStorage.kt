@@ -116,16 +116,36 @@ object QbmStorage {
         } catch (_: Exception) {
             null
         }
-        if (direct != null) return direct
+        // Under Android 10+ scoped storage / FUSE, listFiles() can return a
+        // non-null empty array even when root-written files exist, so fall back
+        // to root whenever the direct listing is null or empty.
+        if (!direct.isNullOrEmpty()) return direct
 
         val shell = Shell.getShell()
-        if (!shell.isRoot) return emptyList()
+        if (!shell.isRoot) return direct ?: emptyList()
         val dirQuoted = shellQuote(targetDir.absolutePath)
-        val res = Shell.cmd("ls -1t $dirQuoted 2>/dev/null").exec()
-        if (!res.isSuccess) return emptyList()
-        return res.out
-            .map { it.trim() }
-            .filter { it.isNotEmpty() && !it.contains("/") && it.endsWith(extension, ignoreCase = true) }
+        val res = Shell.cmd(
+            "[ -d $dirQuoted ] || exit 0; " +
+                "for f in $dirQuoted/*; do [ -f \"\$f\" ] || continue; stat -c '%Y %n' \"\$f\" 2>/dev/null; done"
+        ).exec()
+        if (!res.isSuccess) return direct ?: emptyList()
+        return parseRootListing(res.out, extension)
+    }
+
+    internal fun parseRootListing(lines: List<String>, extension: String): List<String> {
+        return lines.mapNotNull { raw ->
+            val line = raw.trim()
+            val space = line.indexOf(' ')
+            if (space <= 0) return@mapNotNull null
+            val mtime = line.substring(0, space).toLongOrNull() ?: return@mapNotNull null
+            val path = line.substring(space + 1)
+            val name = path.substringAfterLast('/')
+            if (name.isEmpty() || name.contains('/') || name.contains('\u0000')) return@mapNotNull null
+            if (!name.endsWith(extension, ignoreCase = true)) return@mapNotNull null
+            mtime to name
+        }
+            .sortedWith(compareByDescending<Pair<Long, String>> { it.first }.thenBy { it.second })
+            .map { it.second }
     }
 
     /**
