@@ -63,10 +63,13 @@ class ScrollAnchor(private val scroll: ScrollState) {
         val old = cards[k]
         cards[k] = top to bottom
         if (scroll.isScrollInProgress) {
-            // The user scrolls: drop what's left of a correction, and the
-            // slack below the view.
+            // The user scrolls: drop what's left of a correction, and give back
+            // slack once per upward scroll delta (not once per card per frame).
             targetScroll = null
-            slack = (slack - (scroll.maxValue - scroll.value)).coerceAtLeast(0f)
+            val scrolledUp = (lastScroll - scroll.value).coerceAtLeast(0)
+            if (scrolledUp > 0 && slack > 0f) {
+                slack = (slack - scrolledUp).coerceAtLeast(0f)
+            }
             choosing = true
             lastPlacedTop = top
             choose()

@@ -51,14 +51,24 @@ class ReplayService : Service() {
     }
 
     companion object {
+        private const val TAG = "ReplayService"
         private const val CHANNEL = "replay"
 
-        fun start(context: Context) {
+        fun start(context: Context): Boolean = runCatching {
             context.startForegroundService(Intent(context, ReplayService::class.java))
-        }
+            true
+        }.onFailure { e ->
+            // On Android 12+, ForegroundServiceStartNotAllowedException can be
+            // thrown if a preference emission races backgrounding/finishing.
+            AppLog.w(TAG, "Could not start ReplayService", e)
+        }.getOrDefault(false)
 
         fun stop(context: Context) {
-            context.stopService(Intent(context, ReplayService::class.java))
+            runCatching {
+                context.stopService(Intent(context, ReplayService::class.java))
+            }.onFailure { e ->
+                AppLog.w(TAG, "Could not stop ReplayService", e)
+            }
         }
     }
 }

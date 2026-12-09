@@ -220,7 +220,15 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(Unit) {
                     BandPreferences.getReplayEnabled(bandDataStore).collectLatest { on ->
                         daemonHolder.networkMonitor.setReplayEnabled(on)
-                        if (on) ReplayService.start(applicationContext) else ReplayService.stop(applicationContext)
+                        if (on) {
+                            if (!isFinishing && !isDestroyed &&
+                                lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                            ) {
+                                ReplayService.start(applicationContext)
+                            }
+                        } else {
+                            ReplayService.stop(applicationContext)
+                        }
                     }
                 }
                 // DIAG (Network page menu): persisted. The menu toggles the

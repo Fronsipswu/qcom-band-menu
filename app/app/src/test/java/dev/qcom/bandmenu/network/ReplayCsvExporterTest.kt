@@ -3,9 +3,12 @@ package dev.qcom.bandmenu.network
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
 import java.util.TimeZone
 
 class ReplayCsvExporterTest {
@@ -155,5 +158,59 @@ class ReplayCsvExporterTest {
         assertEquals("only-csv.zip", loadedCsv.fileName)
         assertEquals(1, loadedCsv.size)
         assertEquals(55.0, loadedCsv.thputBetween(loadedCsv.elapsedAt(0) - 1000L, loadedCsv.elapsedAt(0) + 1000L)[0].mbps, 0.001)
+
+        // 3. Archive with an empty NDJSON before a valid CSV: must fall back to CSV.
+        val emptyNdjsonZip = ReplayCsvExporter.exportZip(listOf("log.ndjson" to ByteArray(0), "log.csv" to csvBytes))
+        val loadedFallback = ReplayCsvImporter.importBytes(emptyNdjsonZip, "empty-ndjson.zip", wallOffsetMs = 0L, timeZone = TimeZone.getTimeZone("UTC"))
+        assertEquals(1, loadedFallback.size)
+    }
+
+    @Test
+    fun nrSaWithoutDiagTableExportsUnderNrColumnsNotLte() {
+        // Build QMI SYS_INFO (NR in service, primary NR-ARFCN 632000) + ARFCN_LIST (2 NR serving channels).
+        fun tlv(tag: Int, vararg v: Int) =
+            byteArrayOf(tag.toByte(), (v.size and 0xFF).toByte(), (v.size shr 8).toByte()) +
+                ByteArray(v.size) { v[it].toByte() }
+        fun le32(v: Int) = intArrayOf(v and 0xFF, (v shr 8) and 0xFF, (v shr 16) and 0xFF, (v ushr 24) and 0xFF)
+        fun frameHex(msg: Int, vararg tlvs: ByteArray): String {
+            val body = tlv(0x02, 0, 0, 0, 0) + tlvs.fold(ByteArray(0)) { a, b -> a + b }
+            val raw = byteArrayOf(2, 1, 0, (msg and 0xFF).toByte(), (msg shr 8).toByte(),
+                (body.size and 0xFF).toByte(), (body.size shr 8).toByte()) + body
+            return raw.joinToString("") { "%02x".format(it) }
+        }
+        val sysHex = frameHex(NasMsg.SYS_INFO, tlv(0x4A, 2, 2), tlv(0x60, *le32(632000)))
+        val arfcnHex = frameHex(NasMsg.ARFCN_LIST, tlv(0x1C, 2, *le32(632000), *le32(156000)))
+
+        val keys = listOf(NetworkReads.SYS, NetworkReads.ARFCN)
+        val reads = JSONArray()
+            .put(JSONObject().put("status", "ok").put("rx", sysHex))
+            .put(JSONObject().put("status", "ok").put("rx", arfcnHex))
+        val line = ReplayFormat.encode(1, 1000L, 50, "AIS", setOf(28, 78), keys, reads, null)
+        val session = ReplaySession(listOf(ReplaySession.Entry(1000L, line.toByteArray(Charsets.UTF_8))))
+
+        val res = ReplayCsvExporter.exportWithStats(session, wallOffsetMs = 1_700_000_000_000L, timeZone = TimeZone.getTimeZone("UTC"))
+        assertEquals(1, res.exportedRows)
+        assertEquals(0, res.skippedRows)
+        val rows = ReplayCsvImporter.parseCsv(res.csv)
+        val headers = rows[0]
+        assertFalse("NR SA SCell must not export under LTE1_Role", headers.contains("LTE1_Role"))
+        assertTrue("NR SA SCell must export under NR1_Role", headers.contains("NR1_Role"))
+        val nrCarriersCol = headers.indexOf("NR_Carriers")
+        val lteCarriersCol = headers.indexOf("LTE_Carriers")
+        assertEquals("1", rows[1][nrCarriersCol])
+        assertEquals("", rows[1][lteCarriersCol])
+    }
+
+    @Test
+    fun exportWithStatsCountsCorruptedRoundsAndImportStreamEnforcesCap() {
+        val corrupted = ReplaySession(listOf(ReplaySession.Entry(1000L, "{not-valid-json}".toByteArray())))
+        val res = ReplayCsvExporter.exportWithStats(corrupted, wallOffsetMs = 0L, timeZone = TimeZone.getTimeZone("UTC"))
+        assertEquals(0, res.exportedRows)
+        assertEquals(1, res.skippedRows)
+
+        val oversized = ByteArrayInputStream(ByteArray(2048))
+        assertThrows(IllegalArgumentException::class.java) {
+            ReplayCsvImporter.importStream(oversized, "huge.csv", wallOffsetMs = 0L, maxBytes = 1024)
+        }
     }
 }

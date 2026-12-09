@@ -134,20 +134,38 @@ object ReplayCsvExporter {
      * Converts every decodable round in [session] into CSV text.
      * [wallOffsetMs] is `System.currentTimeMillis() - SystemClock.elapsedRealtime()`.
      */
+    data class CsvExportResult(
+        val csv: String,
+        val exportedRows: Int,
+        val skippedRows: Int
+    )
+
     fun export(
         session: ReplaySession,
         wallOffsetMs: Long,
         gnbBits: Int = 22,
         timeZone: TimeZone = TimeZone.getDefault()
-    ): String {
+    ): String = exportWithStats(session, wallOffsetMs, gnbBits, timeZone).csv
+
+    fun exportWithStats(
+        session: ReplaySession,
+        wallOffsetMs: Long,
+        gnbBits: Int = 22,
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): CsvExportResult {
         val timeFmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply {
             this.timeZone = timeZone
         }
         val decoded = ArrayList<Quad>(session.size)
+        var skipped = 0
         var maxLte = 0
         var maxNr = 0
         for (i in 0 until session.size) {
-            val round = session.round(i) ?: continue
+            val round = session.round(i)
+            if (round == null) {
+                skipped++
+                continue
+            }
             val snap = round.snapshot()
             val lte = lteCarriersOf(snap)
             val nr = nrCarriersOf(snap)
@@ -168,7 +186,7 @@ object ReplayCsvExporter {
 
         val sb = StringBuilder(maxOf(256, decoded.size * 260))
         appendRow(sb, header)
-        if (decoded.isEmpty()) return sb.toString()
+        if (decoded.isEmpty()) return CsvExportResult(sb.toString(), exportedRows = 0, skippedRows = skipped)
 
         val firstElapsedMs = decoded[0].round.elapsedMs
         for ((round, lteCarriers, nrCarriers, _) in decoded) {
@@ -237,7 +255,7 @@ object ReplayCsvExporter {
             }
             appendRow(sb, row)
         }
-        return sb.toString()
+        return CsvExportResult(sb.toString(), exportedRows = decoded.size, skippedRows = skipped)
     }
 
     internal const val RAW_ROUND_COL = "Raw_Round"
@@ -249,11 +267,14 @@ object ReplayCsvExporter {
         val rawLine: String
     )
 
+    private fun isNrCarrierGroup(g: CarrierGroup): Boolean =
+        g.nrTable || g.title.equals("NR aggregation", ignoreCase = true)
+
     private fun lteCarriersOf(snap: NetworkSnapshot): List<Carrier> =
-        snap.carrierGroups.firstOrNull { !it.nrTable && !it.endc }?.carriers.orEmpty()
+        snap.carrierGroups.firstOrNull { !isNrCarrierGroup(it) && !it.endc }?.carriers.orEmpty()
 
     private fun nrCarriersOf(snap: NetworkSnapshot): List<Carrier> {
-        snap.carrierGroups.firstOrNull { it.nrTable }?.carriers?.let { return it }
+        snap.carrierGroups.firstOrNull { isNrCarrierGroup(it) }?.carriers?.let { return it }
         val endc = snap.endc ?: return emptyList()
         val scgIdx = endc.carriers.indexOfFirst { it.role == "SCG" }
         return if (scgIdx >= 0) endc.carriers.subList(scgIdx, endc.carriers.size) else emptyList()

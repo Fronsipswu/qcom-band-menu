@@ -90,4 +90,33 @@ class ScrollAnchorTest {
 
         assertEquals(850, scroll.value) // 1150 - 300 = 850
     }
+
+    @Test
+    fun userScrollUpGivesBackSlackOncePerDeltaNotOncePerCard() {
+        val scroll = ScrollState(300)
+        scroll.setMax(500)
+        val anchor = ScrollAnchor(scroll)
+        anchor.placed("1:thput", 700f, 150) // viewport Y = 400
+        // Clamp to 0 creates 100 px of slack while restoring target = 100.
+        scroll.setMax(0)
+        anchor.placed("1:thput", 500f, 150)
+        assertEquals(100f, anchor.slack, 0.01f)
+        scroll.setMax(100)
+        anchor.contentResized()
+        assertEquals(100, scroll.value)
+
+        // User scrolls up by 20 px; 4 cards report placement in the same frame.
+        kotlinx.coroutines.runBlocking {
+            scroll.scroll {
+                scrollBy(-20f) // scroll.value: 100 -> 80
+                assertEquals(80, scroll.value)
+                anchor.placed("1:a", 0f, 100)
+                anchor.placed("1:b", 100f, 100)
+                anchor.placed("1:c", 200f, 100)
+                anchor.placed("1:thput", 500f, 150)
+            }
+        }
+        // Only 20 px given back (100 - 20 = 80), NOT 4 * 20 = 80 subtracted!
+        assertEquals(80f, anchor.slack, 0.01f)
+    }
 }

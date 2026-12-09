@@ -620,11 +620,30 @@ private fun SimBandLockPage(
     val sortedSa = remember(visibleSa) { visibleSa.sorted() }
     val sortedNr = remember(visibleNr) { visibleNr.sorted() }
 
-    // "Combine NR" turned on: the one NR list takes the SA list as it stands.
-    LaunchedEffect(separateNr) {
-        if (!separateNr && useIndependentLock) {
-            state.nrChecked.clear()
-            state.nrSaChecked.filterValues { it }.keys.forEach { state.nrChecked[it] = true }
+    // Sync edits bidirectionally when the user toggles "Combine NR" on/off:
+    // - Turning Combine NR ON copies SA into the combined list.
+    // - Turning Combine NR OFF mirrors combined edits back into both SA & NSA
+    //   so edits made in combined mode are never silently discarded.
+    // Ignore changes caused by useIndependentLock initializing asynchronously.
+    var prevSeparateNr by remember { mutableStateOf(separateNr) }
+    var prevUseIndependent by remember { mutableStateOf(useIndependentLock) }
+    LaunchedEffect(separateNr, useIndependentLock) {
+        val toggledByUser = prevUseIndependent == useIndependentLock && prevSeparateNr != separateNr
+        prevSeparateNr = separateNr
+        prevUseIndependent = useIndependentLock
+        if (toggledByUser && useIndependentLock) {
+            if (!separateNr) {
+                state.nrChecked.clear()
+                state.nrSaChecked.filterValues { it }.keys.forEach { state.nrChecked[it] = true }
+            } else {
+                val combined = state.nrChecked.filterValues { it }.keys
+                state.nrSaChecked.clear()
+                state.nrNsaChecked.clear()
+                combined.forEach {
+                    state.nrSaChecked[it] = true
+                    state.nrNsaChecked[it] = true
+                }
+            }
         }
     }
 

@@ -201,7 +201,9 @@ fun CellLockScreen(
     // poller rounds. This page's padlock holds it still: polling for this
     // page stops and the table keeps the reading it had (the Network page's
     // own padlock is separate).
-    var frozen by rememberSaveable { mutableStateOf(false) }
+    // Both frozen and frozenSnaps are in-memory (`remember`) so rotating or
+    // recreating the process never restores frozen=true with empty snapshots.
+    var frozen by remember { mutableStateOf(false) }
     var frozenSnaps by remember { mutableStateOf<Map<Int, NetworkSnapshot>>(emptyMap()) }
     fun liveSnapshot(slot: Int): NetworkSnapshot? =
         live.lastBySim[slot + 1]?.snapshot ?: live.snapshot?.takeIf { it.sim == slot + 1 }
@@ -228,7 +230,9 @@ fun CellLockScreen(
     // The SIM the caller was last told about, so a swipe and a tab tap each
     // report a switch once. Keyed on the slot, so SIM 1 turning off (same
     // page, now SIM 2) also switches.
-    var notifiedSim by rememberSaveable { mutableIntStateOf(0) }
+    // Kept in-memory (not rememberSaveable) so after process death on SIM 2,
+    // ViewModel's reset cellLockSelectedSim=0 is immediately synced to slot 1.
+    var notifiedSim by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(selectedSim) {
         if (notifiedSim != selectedSim) {
@@ -297,6 +301,7 @@ fun CellLockScreen(
 
                         HorizontalPager(
                             state = pagerState,
+                            key = { it + simOffset },
                             beyondViewportPageCount = 1,
                             flingBehavior = PagerDefaults.flingBehavior(state = pagerState, snapAnimationSpec = PageSettleSpec),
                             overscrollEffect = null,
@@ -332,7 +337,7 @@ fun CellLockScreen(
                                 cellTable = {
                                     CellLockTable(
                                         simSlot = slot,
-                                        snapshot = if (frozen) frozenSnaps[slot] else liveSnapshot(slot),
+                                        snapshot = if (frozen) frozenSnaps[slot] ?: liveSnapshot(slot) else liveSnapshot(slot),
                                         error = live.error,
                                         frozen = frozen,
                                         onToggleFrozen = {
@@ -553,8 +558,8 @@ private fun SimCellLockPage(
     val overrideJobs = remember { mutableMapOf<Int, kotlinx.coroutines.Job>() }
     val pageScope = rememberCoroutineScope()
 
-    LaunchedEffect(cellLockState, plmnLockState, refreshKey, fieldsWipeKey) {
-        val currentKey = "$refreshKey|$cellLockState|$plmnLockState"
+    LaunchedEffect(simSlot, cellLockState, plmnLockState, refreshKey, fieldsWipeKey) {
+        val currentKey = "$simSlot|$refreshKey|$cellLockState|$plmnLockState"
         // Clear ALL empties every field, pre-filled values included. It runs
         // before the state early-return: the modem state can come back the
         // same (nothing was locked), yet the fields must still empty.

@@ -211,6 +211,7 @@ fun NetworkScreen(
     // cursor moves within the visible two-minute window until the scrub bar or
     // play button is used again.
     var replay by remember { mutableStateOf<ReplaySession?>(null) }
+    var replaySim by remember { mutableIntStateOf(0) }
     var replayPos by remember { mutableIntStateOf(0) }
     var replayPlaying by remember { mutableStateOf(false) }
     var replayWindowStart by remember { mutableStateOf<Long?>(null) }
@@ -220,8 +221,17 @@ fun NetworkScreen(
         if (!state.frozen) {
             loadedReplay = null
         }
-        if (!state.frozen || !state.replayEnabled) { replay = null; return@LaunchedEffect }
+        if (!state.frozen || !state.replayEnabled) {
+            replay = null
+            replaySim = 0
+            return@LaunchedEffect
+        }
         val sim = state.sim
+        // Clear previous SIM's replay immediately before IO so the new SIM never
+        // briefly renders the old SIM's recorded snapshot while openReplay runs.
+        if (replaySim != sim) {
+            replay = null
+        }
         val opened = withContext(Dispatchers.IO) {
             monitor.openReplay(sim)?.also { s ->
                 if (s.size >= 2) {
@@ -232,6 +242,7 @@ fun NetworkScreen(
                 }
             }
         }
+        replaySim = sim
         replay = opened
         if (loadedReplay == null) {
             replayPos = ((opened?.size ?: 1) - 1).coerceAtLeast(0)
@@ -276,29 +287,32 @@ fun NetworkScreen(
                 }
                 s
             } ?: return@launch
-            if (fresh.size == 0 || !state.frozen || state.sim != sim) return@launch
+            if (fresh.size == 0 || !state.frozen || state.sim != sim || loadedReplay != null) return@launch
             val current = replay
             if (toEnd) replayWindowStart = null
             replayPos = if (toEnd || current == null || current.size == 0) fresh.size - 1
                 else fresh.indexAt(current.elapsedAt(replayPos.coerceIn(0, current.size - 1)))
+            replaySim = sim
             replay = fresh
         }
     }
-    // A pull-to-refresh while frozen is recorded too: jump to it.
+    // A pull-to-refresh while frozen is recorded too: jump to it (never while
+    // viewing an imported external replay log).
     LaunchedEffect(state.snapshot?.takenAtElapsedMs) {
+        if (loadedReplay != null) return@LaunchedEffect
         val r = replay ?: return@LaunchedEffect
         val t = state.snapshot?.takenAtElapsedMs ?: return@LaunchedEffect
-        if (state.frozen && r.size > 0 && t > r.elapsedAt(r.size - 1)) extendReplay(toEnd = true)
+        if (state.frozen && replaySim == state.sim && r.size > 0 && t > r.elapsedAt(r.size - 1)) extendReplay(toEnd = true)
     }
     val replaySize = loadedReplay?.size ?: replay?.size ?: 0
     val replayBar = (loadedReplay != null && replaySize >= 2) ||
-        (loadedReplay == null && state.frozen && state.replayEnabled && replaySize >= 2)
+        (loadedReplay == null && state.frozen && state.replayEnabled && replaySim == state.sim && replaySize >= 2)
     val loadedRow = remember(loadedReplay, replayPos) {
         val lr = loadedReplay ?: return@remember null
         if (lr.size == 0) null else lr.row(replayPos.coerceIn(0, lr.size - 1))
     }
-    val replayRound = remember(replay, replayPos, replayBar, loadedReplay) {
-        if (loadedReplay == null && replayBar) replay?.round(replayPos) else null
+    val replayRound = remember(replay, replaySim, state.sim, replayPos, replayBar, loadedReplay) {
+        if (loadedReplay == null && replayBar && replaySim == state.sim) replay?.round(replayPos) else null
     }
     val loadLogLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -312,11 +326,11 @@ fun NetworkScreen(
                     val name = displayName?.takeIf { it.isNotBlank() }
                         ?: uri.lastPathSegment?.substringAfterLast('/')
                         ?: "replay.csv"
-                    val bytes = context.contentResolver.openInputStream(uri)?.use { ins ->
-                        ins.readBytes()
-                    } ?: throw java.io.IOException("Could not open file")
                     val wallOffsetMs = System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime()
-                    Result.success(dev.qcom.bandmenu.network.ReplayCsvImporter.importBytes(bytes, name, wallOffsetMs))
+                    val imported = context.contentResolver.openInputStream(uri)?.use { ins ->
+                        dev.qcom.bandmenu.network.ReplayCsvImporter.importStream(ins, name, wallOffsetMs)
+                    } ?: throw java.io.IOException("Could not open file")
+                    Result.success(imported)
                 } catch (e: Exception) {
                     dev.qcom.bandmenu.AppLog.e("NetworkScreen", "Load replay CSV failed", e)
                     Result.failure(e)
@@ -626,8 +640,14 @@ fun NetworkScreen(
                                     entries += "$baseName.ndjson" to ndjson.toByteArray(Charsets.UTF_8)
                                 }
                                 if (saveCsv) {
-                                    val csv = dev.qcom.bandmenu.network.ReplayCsvExporter.export(session, wallOffsetMs, gnbBits)
-                                    entries += "$baseName.csv" to csv.toByteArray(Charsets.UTF_8)
+                                    val csvRes = dev.qcom.bandmenu.network.ReplayCsvExporter.exportWithStats(session, wallOffsetMs, gnbBits)
+                                    if (csvRes.exportedRows == 0) {
+                                        throw IllegalStateException("No decodable replay rounds to export")
+                                    }
+                                    if (csvRes.skippedRows > 0) {
+                                        dev.qcom.bandmenu.AppLog.w("NetworkScreen", "CSV export skipped ${csvRes.skippedRows} corrupted round(s)")
+                                    }
+                                    entries += "$baseName.csv" to csvRes.csv.toByteArray(Charsets.UTF_8)
                                 }
                                 val zipBytes = dev.qcom.bandmenu.network.ReplayCsvExporter.exportZip(entries)
                                 val zipName = "$baseName.zip"
@@ -654,12 +674,18 @@ fun NetworkScreen(
                                 }
                                 if (saveCsv) {
                                     val fileName = "$baseName.csv"
-                                    val csv = dev.qcom.bandmenu.network.ReplayCsvExporter.export(session, wallOffsetMs, gnbBits)
+                                    val csvRes = dev.qcom.bandmenu.network.ReplayCsvExporter.exportWithStats(session, wallOffsetMs, gnbBits)
+                                    if (csvRes.exportedRows == 0) {
+                                        throw IllegalStateException("No decodable replay rounds to export")
+                                    }
+                                    if (csvRes.skippedRows > 0) {
+                                        dev.qcom.bandmenu.AppLog.w("NetworkScreen", "CSV export skipped ${csvRes.skippedRows} corrupted round(s)")
+                                    }
                                     dev.qcom.bandmenu.QbmStorage.saveBytes(
                                         context = context,
                                         subDir = dev.qcom.bandmenu.QbmStorage.REPLAY_DIR,
                                         fileName = fileName,
-                                        bytes = csv.toByteArray(Charsets.UTF_8),
+                                        bytes = csvRes.csv.toByteArray(Charsets.UTF_8),
                                         mimeType = "text/csv"
                                     )
                                     saved += dev.qcom.bandmenu.QbmStorage.displayPath(dev.qcom.bandmenu.QbmStorage.REPLAY_DIR, fileName)
@@ -861,7 +887,7 @@ private fun NetworkContent(
     // Below the chart (kept when the menu hides the chart).
     if (uplinkShown) Column(Modifier.scrollAnchor(anchor, "${p}uplink")) { UplinkCard(uplink) }
     if (snap.antennas.isNotEmpty()) Column(Modifier.scrollAnchor(anchor, "${p}antennas")) {
-        Expandable(stringResource(R.string.net_antenna)) {
+        Expandable("antennas", stringResource(R.string.net_antenna)) {
             // UE transmit power (TX_RX_INFO, only while in traffic), on top: once per
             // RAT, from its first group (QMI's serving cell, or DIAG's first carrier).
             // Left out while the Uplink card shows the PUSCH/PUCCH power.
@@ -883,7 +909,7 @@ private fun NetworkContent(
     // Kept whenever there's a serving cell, even when no neighbours are
     // reported this round, so it doesn't come and go. Collapsed by default.
     if (snap.cells.isNotEmpty()) Column(Modifier.scrollAnchor(anchor, "${p}neighbours")) {
-        Expandable(stringResource(R.string.net_neighbours, snap.neighbors.size)) {
+        Expandable("neighbours", stringResource(R.string.net_neighbours, snap.neighbors.size)) {
             if (snap.neighbors.isEmpty()) {
                 Text(stringResource(R.string.display_no_neighbours), style = MiuixTheme.textStyles.body2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
@@ -1586,8 +1612,8 @@ private fun rbFraction(nr: DiagNrCarrier?, rbs: Double): Float? {
 private fun fillFraction(v: Double, max: Double): Float = (v / max).coerceIn(0.0, 1.0).toFloat()
 
 @Composable
-private fun Expandable(title: String, content: @Composable () -> Unit) {
-    var open by rememberSaveable(title.substringBefore(" (")) { mutableStateOf(false) }
+private fun Expandable(saveKey: String, title: String, content: @Composable () -> Unit) {
+    var open by rememberSaveable(saveKey) { mutableStateOf(false) }
     Card(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
         Row(
             Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 16.dp, vertical = 12.dp),

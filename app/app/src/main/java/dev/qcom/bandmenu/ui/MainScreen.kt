@@ -341,7 +341,6 @@ fun MainScreen(
             }
 
             // Snackbar overlay (above the floating navbar)
-            val navInset = WindowInsets.navigationBars.asPaddingValues(density).calculateBottomPadding()
             val navbarHeightDp = if (navbarHidden) 0.dp else 64.dp
             // Bands page has Apply/Reset buttons (~72dp) at the bottom, so the snackbar
             // needs extra clearance. Cells and Info pages have no buttons.
@@ -351,7 +350,7 @@ fun MainScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = navbarHeightDp + 16.dp + navInset + buttonSpace + 18.dp)
+                    .padding(bottom = navbarHeightDp + 16.dp + buttonSpace + 18.dp)
             ) { data ->
                 top.yukonga.miuix.kmp.basic.Snackbar(
                     data = data,

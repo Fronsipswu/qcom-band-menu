@@ -3,6 +3,7 @@ package dev.qcom.bandmenu.network
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
@@ -86,6 +87,36 @@ object ReplayCsvImporter {
     private val LTE_COL_INDEX = Regex("""^LTE(\d+)_Role$""")
     private val NR_COL_INDEX = Regex("""^NR(\d+)_Role$""")
     private const val MAX_EXTRACTED_BYTES = 128 * 1024 * 1024
+    internal const val MAX_IMPORT_BYTES = 64 * 1024 * 1024
+
+    /**
+     * Reads at most [maxBytes] from [ins] into a byte array, throwing
+     * [IllegalArgumentException] if the stream exceeds the cap.
+     */
+    internal fun readBoundedBytes(ins: InputStream, maxBytes: Int = MAX_IMPORT_BYTES): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val n = ins.read(buf)
+            if (n <= 0) break
+            total += n
+            if (total > maxBytes) {
+                throw IllegalArgumentException("Replay file exceeds ${maxBytes / (1024 * 1024)} MB limit")
+            }
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    /** Bounded stream entrypoint to prevent OOM when loading arbitrary user-picked files. */
+    fun importStream(
+        ins: InputStream,
+        fileName: String,
+        wallOffsetMs: Long,
+        timeZone: TimeZone = TimeZone.getDefault(),
+        maxBytes: Int = MAX_IMPORT_BYTES
+    ): LoadedReplay = importBytes(readBoundedBytes(ins, maxBytes), fileName, wallOffsetMs, timeZone)
 
     /**
      * Loads a saved replay from raw bytes: auto-detects ZIP archives (preferring
@@ -98,6 +129,9 @@ object ReplayCsvImporter {
         wallOffsetMs: Long,
         timeZone: TimeZone = TimeZone.getDefault()
     ): LoadedReplay {
+        if (bytes.size > MAX_EXTRACTED_BYTES) {
+            throw IllegalArgumentException("Replay file exceeds maximum size")
+        }
         if (isZip(bytes)) {
             return importZip(bytes, fileName, wallOffsetMs, timeZone)
         }
@@ -126,18 +160,25 @@ object ReplayCsvImporter {
                     val lower = name.lowercase(Locale.US)
                     val isNdjson = lower.endsWith(".ndjson") || lower.endsWith(".jsonl") || lower.endsWith(".json")
                     val isCsv = lower.endsWith(".csv")
-                    if (isNdjson && ndjsonText == null) {
-                        ndjsonText = readBoundedUtf8(zis)
-                        zis.closeEntry()
-                        break // NDJSON is lossless; no need to extract CSV too.
-                    } else if (isCsv && csvText == null) {
-                        csvText = readBoundedUtf8(zis)
+                    if (isNdjson && ndjsonText.isNullOrBlank()) {
+                        val candidate = readBoundedUtf8(zis)
+                        if (candidate.isNotBlank()) {
+                            ndjsonText = candidate
+                            zis.closeEntry()
+                            break // Non-empty NDJSON is lossless; no need to extract CSV too.
+                        }
+                    } else if (isCsv && csvText.isNullOrBlank()) {
+                        val candidate = readBoundedUtf8(zis)
+                        if (candidate.isNotBlank()) {
+                            csvText = candidate
+                        }
                     }
                 }
                 zis.closeEntry()
             }
         }
-        val text = ndjsonText ?: csvText
+        val text = ndjsonText?.takeIf { it.isNotBlank() }
+            ?: csvText?.takeIf { it.isNotBlank() }
             ?: throw IllegalArgumentException("ZIP archive contains no .ndjson or .csv replay")
         return import(text, fileName, wallOffsetMs, timeZone)
     }
