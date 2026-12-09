@@ -37,10 +37,10 @@
     <string name="bands_usage_setting">การตั้งค่าการใช้งาน</string>
     <string name="bands_voice_centric">เน้นเสียง</string>
     <string name="bands_data_centric">เน้นข้อมูล</string>
-    <string name="bands_sims">ซิมการ์ด</string>
+    <string name="bands_sims">ซิมที่ใช้งาน</string>
     <string name="bands_sim1">SIM 1</string>
     <string name="bands_sim2">SIM 2</string>
-    <string name="bands_active_slot">ช่องซิมที่ใช้งาน</string>
+    <string name="bands_active_slot">ช่องซิมอินเทอร์เน็ต</string>
     <string name="bands_quick_selections">เลือกด่วน</string>
     <string name="bands_toggle_groups">สลับกลุ่มแบนด์</string>
     <string name="bands_auto_all_rats">อัตโนมัติ (ทุก RAT)</string>
@@ -130,8 +130,8 @@
     <string name="msg_reattach_recovered">กู้คืนการเชื่อมต่อใหม่แล้ว: เชื่อมต่อสำเร็จ</string>
     <string name="msg_reattach_complete">เชื่อมต่อใหม่เสร็จสิ้น</string>
     <string name="msg_active_slot_switched">สลับอินเทอร์เน็ตไปยัง SIM %1$s แล้ว</string>
-    <string name="msg_active_slot_failed">สลับช่องซิมที่ใช้งานไม่สำเร็จ: %1$s</string>
-    <string name="msg_active_slot_reverted">ระบบเปลี่ยนช่องซิมที่ใช้งานกลับเป็นค่าเดิม</string>
+    <string name="msg_active_slot_failed">สลับช่องซิมอินเทอร์เน็ตไม่สำเร็จ: %1$s</string>
+    <string name="msg_active_slot_reverted">ระบบเปลี่ยนช่องซิมอินเทอร์เน็ตกลับเป็นค่าเดิม</string>
     <string name="msg_sim_power_updated">บันทึกการตั้งค่าซิมแล้ว</string>
     <string name="msg_sim_power_failed">เปลี่ยนสถานะซิมไม่สำเร็จ: %1$s</string>
     <string name="msg_need_arfcn_scs">ต้องใส่: arfcn scs_khz</string>

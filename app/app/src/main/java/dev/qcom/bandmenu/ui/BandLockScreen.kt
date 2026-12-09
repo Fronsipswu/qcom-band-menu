@@ -156,8 +156,6 @@ fun BandLockScreen(
     activeSlotHidden: Boolean = false,
     onToggleActiveSlot: () -> Unit = {},
     activeDataSlot: Int? = null,
-    switchingDataSlot: Boolean = false,
-    onActiveDataSlotChange: (Int) -> Unit = {},
     /** "Combine NR": one NR band list on a modem with separate SA/NSA masks;
      *  Apply sends that list as both masks. */
     nrCombined: Boolean = false,
@@ -227,9 +225,13 @@ fun BandLockScreen(
     val currentSim2On = modemState?.sim2Available == true && 1 !in poweredOffByApp
     var sim1PowerChecked by remember { mutableStateOf(currentSim1On) }
     var sim2PowerChecked by remember { mutableStateOf(currentSim2On) }
+    var selectedDataSlot by remember { mutableStateOf(activeDataSlot) }
     LaunchedEffect(currentSim1On, currentSim2On, refreshKey0, refreshKey1) {
         sim1PowerChecked = currentSim1On
         sim2PowerChecked = currentSim2On
+    }
+    LaunchedEffect(activeDataSlot, refreshKey0, refreshKey1) {
+        selectedDataSlot = activeDataSlot
     }
 
     // HorizontalPager is as tall as its tallest page, which keeps scrollable
@@ -334,8 +336,8 @@ fun BandLockScreen(
                                     showActiveSlot = !activeSlotHidden && (modemState?.bothSimsActive == true),
                                     simLabels = simLabels,
                                     activeDataSlot = activeDataSlot,
-                                    switchingDataSlot = switchingDataSlot,
-                                    onActiveDataSlotChange = onActiveDataSlotChange,
+                                    selectedDataSlot = selectedDataSlot,
+                                    onSelectDataSlot = { selectedDataSlot = it },
                                     showUsageSetting = !usageSettingHidden,
                                     showNrMode = !nrModeHidden,
                                     nrModeSettable = nrModeSettable
@@ -479,7 +481,8 @@ fun BandLockScreen(
                     )
                     val simPower = dev.qcom.bandmenu.SimPowerSelection(
                         sim1 = if (sim1Present) sim1PowerChecked else null,
-                        sim2 = if (sim2Present) sim2PowerChecked else null
+                        sim2 = if (sim2Present) sim2PowerChecked else null,
+                        dataSlot = if (modemState?.bothSimsActive == true) selectedDataSlot else null
                     )
                     onApply(selectedSim, state, simPower)
                 }
@@ -593,8 +596,8 @@ private fun SimBandLockPage(
     showActiveSlot: Boolean,
     simLabels: List<String>,
     activeDataSlot: Int?,
-    switchingDataSlot: Boolean,
-    onActiveDataSlotChange: (Int) -> Unit,
+    selectedDataSlot: Int?,
+    onSelectDataSlot: (Int) -> Unit,
     showUsageSetting: Boolean,
     showNrMode: Boolean,
     nrModeSettable: Boolean
@@ -780,14 +783,14 @@ private fun SimBandLockPage(
             Spacer(modifier = Modifier.height(12.dp))
             SmallTitle(stringResource(R.string.bands_active_slot))
             val activeSlotTabs = if (simLabels.size == 2) simLabels else listOf("SIM 1", "SIM 2")
-            val activeSlotEnabled = activeDataSlot != null && !switchingDataSlot
+            val activeSlotEnabled = activeDataSlot != null
             TabRowWithContour(
                 tabs = activeSlotTabs,
-                selectedTabIndex = activeDataSlot ?: 0,
+                selectedTabIndex = selectedDataSlot ?: activeDataSlot ?: 0,
                 onTabSelected = { index ->
-                    if (activeSlotEnabled && index != activeDataSlot) {
+                    if (activeSlotEnabled && index != selectedDataSlot) {
                         hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
-                        onActiveDataSlotChange(index)
+                        onSelectDataSlot(index)
                     }
                 },
                 modifier = Modifier

@@ -37,10 +37,10 @@
     <string name="bands_usage_setting">Usage setting</string>
     <string name="bands_voice_centric">Voice-centric</string>
     <string name="bands_data_centric">Data-centric</string>
-    <string name="bands_sims">SIMs</string>
+    <string name="bands_sims">Active SIMs</string>
     <string name="bands_sim1">SIM 1</string>
     <string name="bands_sim2">SIM 2</string>
-    <string name="bands_active_slot">Active slot</string>
+    <string name="bands_active_slot">Data slot</string>
     <string name="bands_quick_selections">Quick selections</string>
     <string name="bands_toggle_groups">Toggle band groups</string>
     <string name="bands_auto_all_rats">AUTO (All RATs)</string>
@@ -129,9 +129,9 @@
     <string name="msg_reattach_left_detached">Re-attach failed; network may be left detached</string>
     <string name="msg_reattach_recovered">Re-attach recovered: attach succeeded</string>
     <string name="msg_reattach_complete">Re-attach complete</string>
-    <string name="msg_active_slot_switched">Active data switched to SIM %1$s</string>
-    <string name="msg_active_slot_failed">Failed to switch active slot: %1$s</string>
-    <string name="msg_active_slot_reverted">Active slot was reverted by the system</string>
+    <string name="msg_active_slot_switched">Data slot switched to SIM %1$s</string>
+    <string name="msg_active_slot_failed">Failed to switch data slot: %1$s</string>
+    <string name="msg_active_slot_reverted">Data slot was reverted by the system</string>
     <string name="msg_sim_power_updated">SIM settings applied</string>
     <string name="msg_sim_power_failed">Failed to update SIM: %1$s</string>
     <string name="msg_need_arfcn_scs">Need: arfcn scs_khz</string>

@@ -152,7 +152,6 @@ class MainActivity : ComponentActivity() {
                 var simToggleHidden by remember { mutableStateOf(false) }
                 var activeSlotHidden by remember { mutableStateOf(false) }
                 var activeDataSlot by daemonHolder.activeDataSlot
-                var switchingDataSlot by daemonHolder.switchingDataSlot
                 var poweredOffByApp by daemonHolder.poweredOffByApp
                 var nrCombined by remember { mutableStateOf(false) }
                 var usageSettingHidden by remember { mutableStateOf(false) }
@@ -1123,37 +1122,6 @@ class MainActivity : ComponentActivity() {
                         scope.launch { BandPreferences.setActiveSlotHidden(bandDataStore, hidden) }
                     },
                     activeDataSlot = activeDataSlot,
-                    switchingDataSlot = switchingDataSlot,
-                    onActiveDataSlotChange = dataSlot@{ targetSlot ->
-                        if (switchingDataSlot || targetSlot == activeDataSlot) return@dataSlot
-                        daemonHolder.dataSlotVerifyJob?.cancel()
-                        daemonHolder.dataSlotVerifyJob = null
-                        switchingDataSlot = true
-                        scope.launch {
-                            val result = withContext(Dispatchers.IO) {
-                                ActiveDataSim.switchDataSlot(applicationContext, targetSlot)
-                            }
-                            switchingDataSlot = false
-                            refreshActiveDataSlot()
-                            if (!result.ok) {
-                                snackbarIsError = true
-                                snackbarMessage = getString(R.string.msg_active_slot_failed, result.error ?: "unknown")
-                            } else {
-                                snackbarIsError = false
-                                snackbarMessage = getString(R.string.msg_active_slot_switched, targetSlot + 1)
-                                // Catch OEM frameworks that revert defaultDataSubId a few seconds later.
-                                daemonHolder.dataSlotVerifyJob = scope.launch {
-                                    delay(4000)
-                                    val current = ActiveDataSim.readActiveDataSlot()
-                                    activeDataSlot = current
-                                    if (current != null && current != targetSlot) {
-                                        snackbarIsError = true
-                                        snackbarMessage = getString(R.string.msg_active_slot_reverted)
-                                    }
-                                }
-                            }
-                        }
-                    },
                     nrCombined = nrCombined,
                     onToggleNrCombined = {
                         val combined = !nrCombined
@@ -1182,8 +1150,14 @@ class MainActivity : ComponentActivity() {
                             sim1Target?.let { add(0 to it) }
                             sim2Target?.let { add(1 to it) }
                         }
+                        val dataSlotTarget = simPower.dataSlot?.takeIf { target ->
+                            target in 0..1 &&
+                                target != activeDataSlot &&
+                                (if (target == 0) sim1Target != false else sim2Target != false)
+                        }
+                        val hasSimOrDataChanges = powerChanges.isNotEmpty() || dataSlotTarget != null
 
-                        if (powerChanges.isEmpty() && sim2Unavailable(slot + 1)) return@apply
+                        if (!hasSimOrDataChanges && sim2Unavailable(slot + 1)) return@apply
 
                         val curSimState = if (slot == 0) curModem?.sim1 else curModem?.sim2
                         val hwPreview = curModem?.hardware
@@ -1198,7 +1172,7 @@ class MainActivity : ComponentActivity() {
                             (checked.nrMode != NrMode.UNKNOWN && checked.nrMode != curSimState.nrMode) ||
                             (checked.usageMode != UsageMode.UNKNOWN && checked.usageMode != curSimState.usageMode)
                         val slotCurrentlyOn = if (slot == 0) curSim1On else curSim2On
-                        val applyBands = slotCurrentlyOn && (powerChanges.isEmpty() || bandsChanged)
+                        val applyBands = slotCurrentlyOn && (!hasSimOrDataChanges || bandsChanged)
 
                         // A RAT lock with no band for any of its RATs is rejected by
                         // the modem; say why instead of sending it.
@@ -1208,6 +1182,10 @@ class MainActivity : ComponentActivity() {
                                 snackbarMessage = it
                                 return@apply
                             }
+                        }
+                        if (dataSlotTarget != null) {
+                            daemonHolder.dataSlotVerifyJob?.cancel()
+                            daemonHolder.dataSlotVerifyJob = null
                         }
                         scope.launch {
                             modemLock.withLock {
@@ -1221,6 +1199,8 @@ class MainActivity : ComponentActivity() {
                                 var anyEnabled = false
                                 var settledStatuses: List<SimSlotStatus>? = null
                                 val updatedPoweredOff = poweredOffByApp.toMutableSet()
+                                var dataSlotSwitched = false
+                                var dataSlotError: String? = null
 
                                 withContext(Dispatchers.IO) {
                                     if (applyBands) {
@@ -1343,6 +1323,17 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
                                     }
+
+                                    // Data slot switch runs after QMI (acknowledged, pass or fail)
+                                    // and any Active slot (SIM on/off) changes have settled.
+                                    if (dataSlotTarget != null) {
+                                        val res = ActiveDataSim.switchDataSlot(applicationContext, dataSlotTarget)
+                                        if (res.ok) {
+                                            dataSlotSwitched = true
+                                        } else {
+                                            dataSlotError = res.error ?: "unknown"
+                                        }
+                                    }
                                 }
                                 // C4: Back on Main dispatcher - update Compose state
                                 // Always increment refreshKey to force LaunchedEffect re-sync,
@@ -1356,8 +1347,22 @@ class MainActivity : ComponentActivity() {
                                     else
                                         modemState?.copy(sim2 = newState) ?: ModemState(sim2 = newState)
                                 }
-                                if (anyPowerSucceeded) {
+                                if (anyPowerSucceeded || dataSlotTarget != null) {
                                     refreshActiveDataSlot()
+                                }
+                                if (dataSlotSwitched && dataSlotTarget != null) {
+                                    // Catch OEM frameworks that revert defaultDataSubId a few seconds later.
+                                    daemonHolder.dataSlotVerifyJob = scope.launch {
+                                        delay(4000)
+                                        val current = ActiveDataSim.readActiveDataSlot()
+                                        activeDataSlot = current
+                                        if (current != null && current != dataSlotTarget) {
+                                            snackbarIsError = true
+                                            snackbarMessage = getString(R.string.msg_active_slot_reverted)
+                                        }
+                                    }
+                                }
+                                if (anyPowerSucceeded) {
                                     val s1 = settledStatuses?.getOrNull(0)
                                     val s2 = settledStatuses?.getOrNull(1)
                                     if (anyEnabled) {
@@ -1380,6 +1385,9 @@ class MainActivity : ComponentActivity() {
                                         refreshKey0++
                                         refreshKey1++
                                     }
+                                } else if (dataSlotTarget != null) {
+                                    refreshKey0++
+                                    refreshKey1++
                                 } else {
                                     if (slot == 0) refreshKey0++ else refreshKey1++
                                 }
@@ -1388,12 +1396,13 @@ class MainActivity : ComponentActivity() {
                                     AppLog.i(TAG, "Apply SIM $sim: NR mode change rejected, NR mode read-only")
                                 }
                                 val powerErrText = powerErrors.takeIf { it.isNotEmpty() }?.joinToString("; ")
-                                snackbarIsError = errorMsg != null || firstError != null || powerErrText != null
+                                snackbarIsError = errorMsg != null || firstError != null || powerErrText != null || dataSlotError != null
                                 // Bands applied, only the NR mode refused: a warning, not an error.
                                 snackbarIsWarning = !snackbarIsError && nrModeRejected
                                 snackbarMessage = when {
                                     errorMsg != null -> errorMsg
                                     powerErrText != null -> getString(R.string.msg_sim_power_failed, powerErrText)
+                                    dataSlotError != null -> getString(R.string.msg_active_slot_failed, dataSlotError)
                                     firstError != null -> {
                                         val msg = firstError.message
                                         val rejected = firstError.rejectedBands
@@ -1401,11 +1410,13 @@ class MainActivity : ComponentActivity() {
                                             "$msg (rejected: $rejected)" else msg
                                     }
                                     nrModeRejected -> getString(R.string.bands_applied_nr_refused)
+                                    !applyBands && !anyPowerSucceeded && dataSlotSwitched && dataSlotTarget != null ->
+                                        getString(R.string.msg_active_slot_switched, dataSlotTarget + 1)
                                     !applyBands && anyPowerSucceeded -> getString(R.string.msg_sim_power_updated)
                                     else -> getString(R.string.bands_applied_sim, sim)
                                 }
                                 if (!snackbarIsError) {
-                                    AppLog.i(TAG, "Apply SIM $sim: success (bands=$applyBands, power=$powerChanges)")
+                                    AppLog.i(TAG, "Apply SIM $sim: success (bands=$applyBands, power=$powerChanges, dataSlot=$dataSlotTarget)")
                                 }
                             }
                         }

@@ -27,12 +27,13 @@ data class SimState(
 )
 
 /**
- * Desired SIM 1 / SIM 2 power state submitted alongside a Bands page Apply.
- * A null field means that slot is not present / should not be touched.
+ * Desired Active slot (SIM 1 / SIM 2 power) and Data slot (0 = SIM 1, 1 = SIM 2)
+ * submitted alongside a Bands page Apply. A null field means do not touch.
  */
 data class SimPowerSelection(
     val sim1: Boolean? = null,
-    val sim2: Boolean? = null
+    val sim2: Boolean? = null,
+    val dataSlot: Int? = null
 )
 
 data class SimBandFilter(

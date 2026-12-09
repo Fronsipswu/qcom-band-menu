@@ -301,12 +301,12 @@ ru = Приоритет данных
 es = Centrado en datos
 
 [bands.sims]
-en = SIMs
-th = ซิมการ์ด
-zh = SIM 卡
-de = SIMs
-ru = SIM-карты
-es = SIMs
+en = Active SIMs
+th = ซิมที่ใช้งาน
+zh = 启用的 SIM 卡
+de = Aktive SIMs
+ru = Активные SIM
+es = SIMs activas
 
 [bands.sim1]
 en = SIM 1
@@ -325,12 +325,12 @@ ru = SIM 2
 es = SIM 2
 
 [bands.active_slot]
-en = Active slot
-th = ช่องซิมที่ใช้งาน
-zh = 活动卡槽
-de = Aktiver Slot
-ru = Активный слот
-es = Ranura activa
+en = Data slot
+th = ช่องซิมอินเทอร์เน็ต
+zh = 数据卡槽
+de = Daten-Slot
+ru = Слот данных
+es = Ranura de datos
 
 [bands.quick_selections]
 en = Quick selections
@@ -1047,7 +1047,7 @@ ru = Переподключение завершено
 es = Reconexión completada
 
 [msg.active_slot_switched]
-en = Active data switched to SIM {sim}
+en = Data slot switched to SIM {sim}
 th = สลับอินเทอร์เน็ตไปยัง SIM {sim} แล้ว
 zh = 已将移动数据切换至 SIM {sim}
 de = Mobile Daten auf SIM {sim} umgeschaltet
@@ -1055,20 +1055,20 @@ ru = Мобильные данные переключены на SIM {sim}
 es = Datos móviles cambiados a SIM {sim}
 
 [msg.active_slot_failed]
-en = Failed to switch active slot: {error}
-th = สลับช่องซิมที่ใช้งานไม่สำเร็จ: {error}
-zh = 切换活动卡槽失败：{error}
-de = Aktiver Slot konnte nicht gewechselt werden: {error}
-ru = Не удалось переключить активный слот: {error}
-es = No se ha podido cambiar la ranura activa: {error}
+en = Failed to switch data slot: {error}
+th = สลับช่องซิมอินเทอร์เน็ตไม่สำเร็จ: {error}
+zh = 切换数据卡槽失败：{error}
+de = Daten-Slot konnte nicht gewechselt werden: {error}
+ru = Не удалось переключить слот данных: {error}
+es = No se ha podido cambiar la ranura de datos: {error}
 
 [msg.active_slot_reverted]
-en = Active slot was reverted by the system
-th = ระบบเปลี่ยนช่องซิมที่ใช้งานกลับเป็นค่าเดิม
-zh = 系统已恢复原活动卡槽
-de = Aktiver Slot wurde vom System zurückgesetzt
-ru = Система вернула прежний активный слот
-es = El sistema ha revertido la ranura activa
+en = Data slot was reverted by the system
+th = ระบบเปลี่ยนช่องซิมอินเทอร์เน็ตกลับเป็นค่าเดิม
+zh = 系统已恢复原数据卡槽
+de = Daten-Slot wurde vom System zurückgesetzt
+ru = Система вернула прежний слот данных
+es = El sistema ha revertido la ranura de datos
 
 [msg.sim_power_updated]
 en = SIM settings applied

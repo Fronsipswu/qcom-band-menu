@@ -59,7 +59,6 @@ class DaemonHolder(val daemonManager: DaemonManager, val diagClient: DiagClient,
     val simLabels = mutableStateOf(listOf("SIM 1", "SIM 2"))
     /** Default mobile-data SIM slot (0 = SIM 1, 1 = SIM 2, null = unknown). */
     val activeDataSlot = mutableStateOf<Int?>(null)
-    val switchingDataSlot = mutableStateOf(false)
     /** Slots powered down via QBM whose UIM status dropped to NO_SIM (Android 10 fallback). */
     val poweredOffByApp = mutableStateOf<Set<Int>>(emptySet())
     var dataSlotVerifyJob: Job? = null

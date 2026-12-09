@@ -37,10 +37,10 @@
     <string name="bands_usage_setting">Nutzungseinstellung</string>
     <string name="bands_voice_centric">Sprachzentriert</string>
     <string name="bands_data_centric">Datenzentriert</string>
-    <string name="bands_sims">SIMs</string>
+    <string name="bands_sims">Aktive SIMs</string>
     <string name="bands_sim1">SIM 1</string>
     <string name="bands_sim2">SIM 2</string>
-    <string name="bands_active_slot">Aktiver Slot</string>
+    <string name="bands_active_slot">Daten-Slot</string>
     <string name="bands_quick_selections">Schnellauswahl</string>
     <string name="bands_toggle_groups">Bandgruppen umschalten</string>
     <string name="bands_auto_all_rats">AUTO (alle RATs)</string>
@@ -130,8 +130,8 @@
     <string name="msg_reattach_recovered">Erneutes Verbinden erfolgreich: Verbindung hergestellt</string>
     <string name="msg_reattach_complete">Erneutes Verbinden abgeschlossen</string>
     <string name="msg_active_slot_switched">Mobile Daten auf SIM %1$s umgeschaltet</string>
-    <string name="msg_active_slot_failed">Aktiver Slot konnte nicht gewechselt werden: %1$s</string>
-    <string name="msg_active_slot_reverted">Aktiver Slot wurde vom System zurückgesetzt</string>
+    <string name="msg_active_slot_failed">Daten-Slot konnte nicht gewechselt werden: %1$s</string>
+    <string name="msg_active_slot_reverted">Daten-Slot wurde vom System zurückgesetzt</string>
     <string name="msg_sim_power_updated">SIM-Einstellungen übernommen</string>
     <string name="msg_sim_power_failed">SIM-Status konnte nicht geändert werden: %1$s</string>
     <string name="msg_need_arfcn_scs">Erforderlich: arfcn scs_khz</string>
