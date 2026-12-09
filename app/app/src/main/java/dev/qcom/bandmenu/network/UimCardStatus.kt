@@ -34,10 +34,17 @@ data class UimCardStatus(
      * means no SIM.
      */
     fun statusOf(sim: Int): SimSlotStatus {
-        val session = if (sim == 1) gwPrimary else gwSecondary
+        val session = when (sim) {
+            1 -> gwPrimary
+            2 -> gwSecondary
+            else -> return SimSlotStatus.UNKNOWN
+        }
         if (session != NO_SESSION) {
             val app = slots.getOrNull(session shr 8)?.apps?.getOrNull(session and 0xFF)
-            if (app?.state == APP_READY) return SimSlotStatus.ACTIVE
+            if (app != null) {
+                if (app.state == APP_READY) return SimSlotStatus.ACTIVE
+                if (app.state in APP_PIN1_REQ..APP_ILLEGAL) return SimSlotStatus.UNKNOWN
+            }
         }
         // Without a ready session, look at the SIM's own slot (SIM n = slot n).
         // When the modem returned a non-empty slot list that has no slot for this
@@ -46,7 +53,12 @@ data class UimCardStatus(
         val slot = slots.getOrNull(sim - 1)
             ?: return if (slots.isNotEmpty()) SimSlotStatus.NO_SIM else SimSlotStatus.UNKNOWN
         return when (slot.cardState) {
-            CARD_PRESENT -> SimSlotStatus.DISABLED
+            CARD_PRESENT -> {
+                // PIN/PUK/perso-locked or blocked cards are present and active-pending,
+                // not disabled in Settings — map to UNKNOWN so they aren't hidden.
+                if (slot.apps.any { it.state in APP_PIN1_REQ..APP_ILLEGAL }) SimSlotStatus.UNKNOWN
+                else SimSlotStatus.DISABLED
+            }
             CARD_ABSENT, CARD_ERROR -> SimSlotStatus.NO_SIM
             else -> SimSlotStatus.UNKNOWN
         }
@@ -57,6 +69,12 @@ data class UimCardStatus(
         const val CARD_ABSENT = 0
         const val CARD_PRESENT = 1
         const val CARD_ERROR = 2
+        const val APP_DETECTED = 1
+        const val APP_PIN1_REQ = 2
+        const val APP_PUK1_REQ = 3
+        const val APP_PERSO = 4
+        const val APP_PIN1_BLOCKED = 5
+        const val APP_ILLEGAL = 6
         const val APP_READY = 7
     }
 }
@@ -82,6 +100,7 @@ fun decodeCardStatus(f: QmiFrame): UimCardStatus? = f.tlv(0x10)?.let {
         }
         UimSlot(cardState, error, apps)
     }
-    r.done()
+    // Tolerate trailing reserved bytes appended by newer modem firmware;
+    // all fields above are already bounds-checked by TlvReader.
     UimCardStatus(gwPrimary, gwSecondary, slots)
 }

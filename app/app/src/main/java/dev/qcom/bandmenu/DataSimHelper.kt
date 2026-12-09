@@ -6,11 +6,12 @@ import android.telephony.SubscriptionManager
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.lang.reflect.InvocationTargetException
+import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
 
 /**
  * Root CLI entrypoint invoked via `app_process` to switch Android's default
- * data SIM through `ISub.setDefaultDataSubId(subId)`.
+ * data SIM through `ISub.setDefaultDataSubId(subId)` or toggle SIM power.
  *
  * Running inside `app_process` resolves `ISub` from the device's own
  * `framework.jar`, avoiding fragile hardcoded binder transaction codes that
@@ -29,9 +30,12 @@ object DataSimHelper {
     internal const val LOG_PREFIX = "QBM_DATASIM_LOG:"
     internal const val POWER_CMD = "power"
     private const val OPLUS_PRIMARY_SLOT_KEY = "oplus_customize_multi_sim_network_primary_slot"
+    // AOSP UiccSlotInfo.CARD_STATE_INFO_PRESENT == 2 (1=ABSENT, 2=PRESENT, 3=ERROR, 4=RESTRICTED).
     private const val CARD_STATE_PRESENT = 2
     private const val CARD_POWER_DOWN = 0
     private const val CARD_POWER_UP = 1
+    private const val UNKNOWN_SUB_ID = -1
+    private const val SETTINGS_TIMEOUT_SEC = 5L
     // When running as uid 0 (root via su), passing "com.android.shell" fails
     // AppOpsManager.checkPackage(0, "com.android.shell") on Android 11+.
     // Passing null (or "root") succeeds for ROOT_UID; keep "com.android.shell"
@@ -40,6 +44,25 @@ object DataSimHelper {
 
     private fun log(msg: String) {
         println("$LOG_PREFIX$msg")
+    }
+
+    /**
+     * Evaluates the reflected return value of a telephony binder method.
+     * Void methods are treated as completed (caller/settle loop verifies state);
+     * non-void methods must explicitly return `Boolean true` or the expected
+     * integer success code (`== 0` when [zeroMeansSuccess], else `> 0`).
+     */
+    internal fun interpretInvokeResult(
+        returnType: Class<*>,
+        result: Any?,
+        zeroMeansSuccess: Boolean = false
+    ): Boolean {
+        if (returnType == Void.TYPE || returnType == Void::class.java) return true
+        return when (result) {
+            is Boolean -> result
+            is Int -> if (zeroMeansSuccess) result == 0 else result > 0
+            else -> false
+        }
     }
 
     @JvmStatic
@@ -101,9 +124,11 @@ object DataSimHelper {
             if (subEnabledMethod != null) {
                 try {
                     val res = invokeBooleanInt(subEnabledMethod, iSub, enable, subId)
-                    log("setSubscriptionEnabled(enable=$enable, subId=$subId) -> $res")
-                    if (res !is Boolean || res) return subId
-                    errors += "setSubscriptionEnabled returned false"
+                    log("setSubscriptionEnabled(enable=$enable, subId=$subId) -> $res (ret=${subEnabledMethod.returnType.simpleName})")
+                    if (interpretInvokeResult(subEnabledMethod.returnType, res, zeroMeansSuccess = false)) {
+                        return subId
+                    }
+                    errors += "setSubscriptionEnabled returned $res"
                 } catch (t: Throwable) {
                     val c = unwrap(t)
                     val msg = "setSubscriptionEnabled: ${c.message ?: c.javaClass.simpleName}"
@@ -119,13 +144,10 @@ object DataSimHelper {
             if (uiccEnabledMethod != null) {
                 try {
                     val res = invokeBooleanInt(uiccEnabledMethod, iSub, enable, subId)
-                    log("setUiccApplicationsEnabled(enable=$enable, subId=$subId) -> $res")
-                    val ok = when (res) {
-                        is Int -> res > 0
-                        is Boolean -> res
-                        else -> true
+                    log("setUiccApplicationsEnabled(enable=$enable, subId=$subId) -> $res (ret=${uiccEnabledMethod.returnType.simpleName})")
+                    if (interpretInvokeResult(uiccEnabledMethod.returnType, res, zeroMeansSuccess = false)) {
+                        return subId
                     }
-                    if (ok) return subId
                     errors += "setUiccApplicationsEnabled returned $res"
                 } catch (t: Throwable) {
                     val c = unwrap(t)
@@ -139,15 +161,26 @@ object DataSimHelper {
             errors += "no subscription found for SIM ${targetSlot + 1}"
         }
 
+        val (physicalSlot, isMultiPort) = iTelephony?.let { resolvePhysicalSlotInfo(it, targetSlot) }
+            ?: (targetSlot to false)
+        if (!enable && isMultiPort) {
+            val msg = "refusing card-level power-down on multi-port eSIM slot $physicalSlot"
+            log(msg)
+            errors += msg
+            throw IllegalStateException(errors.joinToString("; "))
+        }
+
         // 3. Fallback: Qualcomm IExtTelephony.activateUiccCard / deactivateUiccCard.
         runCatching { getIExtTelephonyService() }.getOrNull()?.let { ext ->
             val methodName = if (enable) "activateUiccCard" else "deactivateUiccCard"
             runCatching { ext.javaClass.getMethod(methodName, Int::class.javaPrimitiveType) }.getOrNull()?.let { m ->
                 try {
-                    val rc = m.invoke(ext, targetSlot) as? Int
-                    log("IExtTelephony.$methodName(slot=$targetSlot) -> $rc")
-                    if (rc == null || rc == 0) return subId ?: targetSlot
-                    errors += "$methodName returned $rc"
+                    val res = m.invoke(ext, physicalSlot)
+                    log("IExtTelephony.$methodName(physicalSlot=$physicalSlot) -> $res (ret=${m.returnType.simpleName})")
+                    if (interpretInvokeResult(m.returnType, res, zeroMeansSuccess = true)) {
+                        return subId ?: UNKNOWN_SUB_ID
+                    }
+                    errors += "$methodName returned $res"
                 } catch (t: Throwable) {
                     val c = unwrap(t)
                     val msg = "$methodName: ${c.message ?: c.javaClass.simpleName}"
@@ -157,7 +190,8 @@ object DataSimHelper {
             }
         }
 
-        // 4. Fallback: ITelephony.setSimPowerStateForSlot(slotIndex, CARD_POWER_UP/DOWN).
+        // 4. Fallback: ITelephony.setSimPowerStateForSlot(physicalSlot, CARD_POWER_UP/DOWN).
+        //    Void method: caller verifies actual transition via UIM card status polling.
         if (iTelephony != null) {
             runCatching {
                 iTelephony.javaClass.getMethod(
@@ -168,9 +202,12 @@ object DataSimHelper {
             }.getOrNull()?.let { m ->
                 try {
                     val state = if (enable) CARD_POWER_UP else CARD_POWER_DOWN
-                    m.invoke(iTelephony, targetSlot, state)
-                    log("ITelephony.setSimPowerStateForSlot(slot=$targetSlot, state=$state) invoked")
-                    return subId ?: targetSlot
+                    val res = m.invoke(iTelephony, physicalSlot, state)
+                    log("ITelephony.setSimPowerStateForSlot(physicalSlot=$physicalSlot, state=$state) -> $res (unverified void)")
+                    if (interpretInvokeResult(m.returnType, res, zeroMeansSuccess = true)) {
+                        return subId ?: UNKNOWN_SUB_ID
+                    }
+                    errors += "setSimPowerStateForSlot returned $res"
                 } catch (t: Throwable) {
                     val c = unwrap(t)
                     val msg = "setSimPowerStateForSlot: ${c.message ?: c.javaClass.simpleName}"
@@ -239,6 +276,9 @@ object DataSimHelper {
             val matching = candidates.filter { info ->
                 matchesIccId(info, wanted)
             }
+            if (matching.size > 1) {
+                log("multiple ICCID matches for slot=$targetSlot: ${matching.map { "sub=${it.subscriptionId}@slot${it.simSlotIndex}" }}")
+            }
             if (matching.isNotEmpty()) {
                 val exactSlot = matching.firstOrNull { it.simSlotIndex == targetSlot }
                 val picked = exactSlot ?: matching.maxByOrNull { it.subscriptionId }
@@ -254,6 +294,40 @@ object DataSimHelper {
         return candidates.firstOrNull { it.simSlotIndex == targetSlot }?.subscriptionId
     }
 
+    private fun portsOf(slotInfo: Any): List<Any> {
+        val ports = runCatching {
+            slotInfo.javaClass.getMethod("getPorts").invoke(slotInfo) as? Collection<*>
+        }.getOrNull() ?: return emptyList()
+        return ports.filterNotNull()
+    }
+
+    private fun portLogicalSlotIndex(port: Any): Int? = runCatching {
+        port.javaClass.getMethod("getLogicalSlotIndex").invoke(port) as? Int
+    }.getOrNull()
+
+    private fun portIccId(port: Any): String? = runCatching {
+        port.javaClass.getMethod("getIccId").invoke(port) as? String
+    }.getOrNull()?.takeIf { it.isNotBlank() }
+
+    private fun resolvePhysicalSlotInfo(iTelephony: Any, targetSlot: Int): Pair<Int, Boolean> {
+        val slots = fetchUiccSlotsInfo(iTelephony) ?: return targetSlot to false
+        for ((idx, slotInfo) in slots.withIndex()) {
+            if (slotInfo == null) continue
+            val ports = portsOf(slotInfo)
+            if (ports.any { portLogicalSlotIndex(it) == targetSlot }) {
+                return idx to (ports.size > 1)
+            }
+            val logicalIdx = runCatching {
+                slotInfo.javaClass.getMethod("getLogicalSlotIdx").invoke(slotInfo) as? Int
+            }.getOrNull()
+            if (logicalIdx == targetSlot) {
+                return idx to (ports.size > 1)
+            }
+        }
+        val direct = slots.getOrNull(targetSlot) ?: return targetSlot to false
+        return targetSlot to (portsOf(direct).size > 1)
+    }
+
     private fun resolveSlotIccId(iTelephony: Any, targetSlot: Int): String? {
         val slots = fetchUiccSlotsInfo(iTelephony) ?: return null
 
@@ -265,7 +339,7 @@ object DataSimHelper {
             val logicalIdx = runCatching {
                 slotInfo.javaClass.getMethod("getLogicalSlotIdx").invoke(slotInfo) as? Int
             }.getOrNull()
-            if (logicalIdx == targetSlot) {
+            if (logicalIdx == targetSlot && portsOf(slotInfo).size <= 1) {
                 extractSlotCardId(slotInfo)?.let { return it }
             }
         }
@@ -276,55 +350,64 @@ object DataSimHelper {
             direct.javaClass.getMethod("getCardStateInfo").invoke(direct) as? Int
         }.getOrNull()
         if (cardState != null && cardState != CARD_STATE_PRESENT) return null
-        return extractFirstPortIccId(direct) ?: extractSlotCardId(direct)
+        val ports = portsOf(direct)
+        if (ports.size > 1) {
+            // Multi-port eSIM (MEP): never guess between multiple unmapped ports.
+            val unmappedIccs = ports.mapNotNull { port ->
+                val lIdx = portLogicalSlotIndex(port)
+                if (lIdx == null || lIdx < 0 || lIdx == targetSlot) portIccId(port) else null
+            }.distinct()
+            return unmappedIccs.singleOrNull()
+        }
+        val singlePort = ports.firstOrNull()
+        if (singlePort != null) {
+            val lIdx = portLogicalSlotIndex(singlePort)
+            if (lIdx != null && lIdx >= 0 && lIdx != targetSlot) return null
+            portIccId(singlePort)?.let { return it }
+        }
+        return extractSlotCardId(direct)
+    }
+
+    private fun slotsHaveUsableIds(slots: Array<*>): Boolean = slots.any { slotInfo ->
+        if (slotInfo == null) return@any false
+        portsOf(slotInfo).any { portIccId(it) != null } || extractSlotCardId(slotInfo) != null
     }
 
     private fun fetchUiccSlotsInfo(iTelephony: Any): Array<*>? {
+        var bestFallback: Array<*>? = null
         runCatching {
             iTelephony.javaClass.getMethod("getUiccSlotsInfo").invoke(iTelephony) as? Array<*>
-        }.getOrNull()?.let { return it }
+        }.getOrNull()?.let { arr ->
+            if (arr.isNotEmpty()) {
+                if (slotsHaveUsableIds(arr)) return arr
+                bestFallback = arr
+            }
+        }
 
         val oneArg = runCatching {
             iTelephony.javaClass.getMethod("getUiccSlotsInfo", String::class.java)
         }.getOrNull()
         if (oneArg != null) {
             for (pkg in CALLING_PACKAGES) {
-                runCatching { oneArg.invoke(iTelephony, pkg) as? Array<*> }.getOrNull()?.let { return it }
+                val arr = runCatching { oneArg.invoke(iTelephony, pkg) as? Array<*> }.getOrNull() ?: continue
+                if (arr.isEmpty()) continue
+                if (slotsHaveUsableIds(arr)) return arr
+                if (bestFallback == null) bestFallback = arr
             }
         }
-        return null
+        return bestFallback
     }
 
     private fun extractPortIccIdForLogicalSlot(slotInfo: Any, targetSlot: Int): String? {
-        val ports = runCatching {
-            slotInfo.javaClass.getMethod("getPorts").invoke(slotInfo) as? Collection<*>
-        }.getOrNull() ?: return null
+        val ports = portsOf(slotInfo)
+        if (ports.isEmpty()) return null
         for (port in ports) {
-            if (port == null) continue
-            val logicalIdx = runCatching {
-                port.javaClass.getMethod("getLogicalSlotIndex").invoke(port) as? Int
-            }.getOrNull()
-            if (logicalIdx == targetSlot) {
-                val icc = runCatching {
-                    port.javaClass.getMethod("getIccId").invoke(port) as? String
-                }.getOrNull()
-                if (!icc.isNullOrBlank()) return icc
-                return extractSlotCardId(slotInfo)
+            if (portLogicalSlotIndex(port) == targetSlot) {
+                portIccId(port)?.let { return it }
+                // Card-level ID is only unambiguous on single-port cards (not MEP eSIM).
+                if (ports.size <= 1) return extractSlotCardId(slotInfo)
+                return null
             }
-        }
-        return null
-    }
-
-    private fun extractFirstPortIccId(slotInfo: Any): String? {
-        val ports = runCatching {
-            slotInfo.javaClass.getMethod("getPorts").invoke(slotInfo) as? Collection<*>
-        }.getOrNull() ?: return null
-        for (port in ports) {
-            if (port == null) continue
-            val icc = runCatching {
-                port.javaClass.getMethod("getIccId").invoke(port) as? String
-            }.getOrNull()
-            if (!icc.isNullOrBlank()) return icc
         }
         return null
     }
@@ -333,12 +416,30 @@ object DataSimHelper {
         slotInfo.javaClass.getMethod("getCardId").invoke(slotInfo) as? String
     }.getOrNull()?.takeIf { it.isNotBlank() }
 
+    private fun hasUsableIccId(info: SubscriptionInfo): Boolean {
+        val icc = runCatching { info.iccId }.getOrNull()
+        if (!icc.isNullOrBlank()) return true
+        val cardStr = runCatching {
+            info.javaClass.getMethod("getCardString").invoke(info) as? String
+        }.getOrNull()
+        return !cardStr.isNullOrBlank()
+    }
+
     private fun collectAllSubInfos(iSub: Any): List<SubscriptionInfo> {
         val out = LinkedHashMap<Int, SubscriptionInfo>()
-        fun addAll(list: List<*>?) {
-            list?.filterIsInstance<SubscriptionInfo>()?.forEach { info ->
-                if (info.subscriptionId >= 0) out.putIfAbsent(info.subscriptionId, info)
+        fun merge(list: List<*>?): Boolean {
+            val infos = list?.filterIsInstance<SubscriptionInfo>() ?: return false
+            var sawUsableIcc = false
+            for (info in infos) {
+                if (info.subscriptionId < 0) continue
+                val usable = hasUsableIccId(info)
+                if (usable) sawUsableIcc = true
+                val prev = out[info.subscriptionId]
+                if (prev == null || (!hasUsableIccId(prev) && usable)) {
+                    out[info.subscriptionId] = info
+                }
             }
+            return infos.isNotEmpty() && sawUsableIcc
         }
         val methods = listOf(
             "getAvailableSubscriptionInfoList",
@@ -352,10 +453,7 @@ object DataSimHelper {
             if (twoArg != null) {
                 for (pkg in CALLING_PACKAGES) {
                     val res = runCatching { twoArg.invoke(iSub, pkg, null) as? List<*> }.getOrNull()
-                    if (res != null) {
-                        addAll(res)
-                        break
-                    }
+                    if (merge(res)) break
                 }
                 continue
             }
@@ -365,10 +463,7 @@ object DataSimHelper {
             if (oneArg != null) {
                 for (pkg in CALLING_PACKAGES) {
                     val res = runCatching { oneArg.invoke(iSub, pkg) as? List<*> }.getOrNull()
-                    if (res != null) {
-                        addAll(res)
-                        break
-                    }
+                    if (merge(res)) break
                 }
             }
         }
@@ -394,12 +489,42 @@ object DataSimHelper {
             ?: throw IllegalStateException("No active subscription for SIM ${targetSlot + 1}")
 
         // Apply OEM-specific primary-slot hooks before ISub.setDefaultDataSubId so
-        // vendor monitors do not revert the switch back to the previous slot.
-        applyOemPrimarySlotHooks(targetSlot)
-
-        val setDefault = iSub.javaClass.getMethod("setDefaultDataSubId", Int::class.javaPrimitiveType)
-        setDefault.invoke(iSub, subId)
+        // vendor monitors do not revert the switch back to the previous slot;
+        // roll back if setDefaultDataSubId or readback verification fails.
+        val prevOplus = applyOemPrimarySlotHooks(targetSlot)
+        try {
+            val setDefault = iSub.javaClass.getMethod("setDefaultDataSubId", Int::class.javaPrimitiveType)
+            setDefault.invoke(iSub, subId)
+            verifyDefaultDataSubId(iSub, subId)
+        } catch (t: Throwable) {
+            if (prevOplus != null) {
+                runSettings("put", "global", OPLUS_PRIMARY_SLOT_KEY, prevOplus)
+                log("rolled back $OPLUS_PRIMARY_SLOT_KEY to $prevOplus")
+            }
+            throw t
+        }
         return subId
+    }
+
+    private fun verifyDefaultDataSubId(iSub: Any, expectedSubId: Int) {
+        val getter = runCatching { iSub.javaClass.getMethod("getDefaultDataSubId") }.getOrNull()
+            ?: return
+        var lastActual: Int? = null
+        for (attempt in 1..5) {
+            val actual = runCatching { getter.invoke(iSub) as? Int }.getOrNull()
+            lastActual = actual
+            if (actual == expectedSubId) {
+                log("defaultDataSubId verified=$actual (attempt=$attempt)")
+                return
+            }
+            if (attempt < 5) Thread.sleep(200)
+        }
+        if (lastActual != null && lastActual >= 0 && lastActual != expectedSubId) {
+            throw IllegalStateException(
+                "Default data subscription did not change (still subId=$lastActual, expected $expectedSubId)"
+            )
+        }
+        log("defaultDataSubId readback inconclusive (actual=$lastActual, expected=$expectedSubId)")
     }
 
     private fun getISubService(): Any {
@@ -415,14 +540,19 @@ object DataSimHelper {
 
     private fun resolveActiveSubIdForSlot(iSub: Any, targetSlot: Int): Int? {
         // 1. Android 10–16+: getActiveSubIdList(visibleOnly) + getSlotIndex(subId).
-        val activeIds = runCatching {
+        val oneArgList = runCatching {
             iSub.javaClass.getMethod("getActiveSubIdList", Boolean::class.javaPrimitiveType)
-                .invoke(iSub, true) as? IntArray
-        }.getOrNull() ?: runCatching {
-            iSub.javaClass.getMethod("getActiveSubIdList").invoke(iSub) as? IntArray
         }.getOrNull()
-
-        if (activeIds != null) {
+        val idLists = buildList {
+            if (oneArgList != null) {
+                runCatching { oneArgList.invoke(iSub, true) as? IntArray }.getOrNull()?.let { add(it) }
+                runCatching { oneArgList.invoke(iSub, false) as? IntArray }.getOrNull()?.let { add(it) }
+            }
+            runCatching {
+                iSub.javaClass.getMethod("getActiveSubIdList").invoke(iSub) as? IntArray
+            }.getOrNull()?.let { add(it) }
+        }
+        for (activeIds in idLists) {
             for (subId in activeIds) {
                 if (subId < 0) continue
                 if (slotIndexOf(iSub, subId) == targetSlot) return subId
@@ -465,6 +595,30 @@ object DataSimHelper {
             }
         }
 
+        // 4. Fallback: getActiveSubscriptionInfoList filtered by simSlotIndex.
+        val listTwoArg = runCatching {
+            iSub.javaClass.getMethod("getActiveSubscriptionInfoList", String::class.java, String::class.java)
+        }.getOrNull()
+        if (listTwoArg != null) {
+            for (pkg in CALLING_PACKAGES) {
+                val list = runCatching { listTwoArg.invoke(iSub, pkg, null) as? List<*> }.getOrNull()
+                list?.filterIsInstance<SubscriptionInfo>()
+                    ?.firstOrNull { it.subscriptionId >= 0 && it.simSlotIndex == targetSlot }
+                    ?.let { return it.subscriptionId }
+            }
+        }
+        val listOneArg = runCatching {
+            iSub.javaClass.getMethod("getActiveSubscriptionInfoList", String::class.java)
+        }.getOrNull()
+        if (listOneArg != null) {
+            for (pkg in CALLING_PACKAGES) {
+                val list = runCatching { listOneArg.invoke(iSub, pkg) as? List<*> }.getOrNull()
+                list?.filterIsInstance<SubscriptionInfo>()
+                    ?.firstOrNull { it.subscriptionId >= 0 && it.simSlotIndex == targetSlot }
+                    ?.let { return it.subscriptionId }
+            }
+        }
+
         return null
     }
 
@@ -481,25 +635,52 @@ object DataSimHelper {
      * Secondary hooks for OEM telephony frameworks that override stock
      * `ISub.setDefaultDataSubId`. Each hook checks whether its OEM setting
      * already exists on the device before writing, so unrelated ROMs stay untouched.
+     * Returns the previous value if written (for rollback on failure), else null.
      */
-    private fun applyOemPrimarySlotHooks(targetSlot: Int) {
+    private fun applyOemPrimarySlotHooks(targetSlot: Int): String? {
         // OnePlus / OPPO / Realme (OxygenOS / ColorOS / RealmeUI):
         // OplusPrimarySubManager watches `oplus_customize_multi_sim_network_primary_slot`
         // and reverts `defaultDataSubId` back to that slot a few seconds after a change.
         val oplusCurrent = runSettings("get", "global", OPLUS_PRIMARY_SLOT_KEY)?.trim()
-        if (oplusCurrent == "0" || oplusCurrent == "1") {
-            runSettings("put", "global", OPLUS_PRIMARY_SLOT_KEY, targetSlot.toString())
+        if (oplusCurrent == "0" || oplusCurrent == "1" || oplusCurrent == "-1") {
+            val targetStr = targetSlot.toString()
+            if (oplusCurrent != targetStr) {
+                runSettings("put", "global", OPLUS_PRIMARY_SLOT_KEY, targetStr)
+                return oplusCurrent
+            }
         }
+        return null
     }
 
     private fun runSettings(vararg args: String): String? {
         return runCatching {
             val proc = ProcessBuilder(listOf("/system/bin/settings", *args))
-                .redirectErrorStream(false)
+                .redirectErrorStream(true)
                 .start()
-            val out = BufferedReader(InputStreamReader(proc.inputStream)).use { it.readText() }
-            proc.waitFor()
-            if (proc.exitValue() == 0) out else null
+            val out = StringBuilder()
+            val reader = Thread {
+                runCatching {
+                    BufferedReader(InputStreamReader(proc.inputStream)).use { br ->
+                        val buf = CharArray(1024)
+                        while (true) {
+                            val n = br.read(buf)
+                            if (n < 0) break
+                            if (out.length < 4096) {
+                                out.append(buf, 0, minOf(n, 4096 - out.length))
+                            }
+                        }
+                    }
+                }
+            }.apply { isDaemon = true; start() }
+            val finished = proc.waitFor(SETTINGS_TIMEOUT_SEC, TimeUnit.SECONDS)
+            if (!finished) {
+                proc.destroyForcibly()
+                reader.join(200)
+                log("settings ${args.joinToString(" ")} timed out after ${SETTINGS_TIMEOUT_SEC}s")
+                return null
+            }
+            reader.join(500)
+            if (proc.exitValue() == 0) out.toString() else null
         }.getOrNull()
     }
 

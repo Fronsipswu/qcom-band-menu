@@ -129,4 +129,47 @@ class ActiveDataSimTest {
             ).bothSimsActive
         )
     }
+
+    @Test
+    fun interpretInvokeResult_handlesVoidBooleanIntAndNullSafely() {
+        assertTrue(DataSimHelper.interpretInvokeResult(Void.TYPE, null))
+        assertTrue(DataSimHelper.interpretInvokeResult(Boolean::class.javaPrimitiveType!!, true))
+        assertFalse(DataSimHelper.interpretInvokeResult(Boolean::class.javaPrimitiveType!!, false))
+        assertFalse(DataSimHelper.interpretInvokeResult(Boolean::class.javaPrimitiveType!!, null))
+        // ISub.setUiccApplicationsEnabled: rows updated > 0
+        assertTrue(DataSimHelper.interpretInvokeResult(Int::class.javaPrimitiveType!!, 1, zeroMeansSuccess = false))
+        assertFalse(DataSimHelper.interpretInvokeResult(Int::class.javaPrimitiveType!!, 0, zeroMeansSuccess = false))
+        assertFalse(DataSimHelper.interpretInvokeResult(Int::class.javaPrimitiveType!!, null, zeroMeansSuccess = false))
+        // IExtTelephony: 0 == SUCCESS, non-Int false must not be treated as success
+        assertTrue(DataSimHelper.interpretInvokeResult(Int::class.javaPrimitiveType!!, 0, zeroMeansSuccess = true))
+        assertFalse(DataSimHelper.interpretInvokeResult(Int::class.javaPrimitiveType!!, 1, zeroMeansSuccess = true))
+        assertFalse(DataSimHelper.interpretInvokeResult(Any::class.java, false, zeroMeansSuccess = true))
+    }
+
+    @Test
+    fun parseHelperOutput_mapsNegativeSubIdToNullAndReportsTimeout() {
+        val unknownSub = ActiveDataSim.parseHelperOutput(
+            exitCode = 0,
+            stdout = listOf("${DataSimHelper.OK_PREFIX}-1"),
+            stderr = emptyList()
+        )
+        assertTrue(unknownSub.ok)
+        assertNull(unknownSub.subId)
+
+        val timedOut = ActiveDataSim.parseHelperOutput(
+            exitCode = 124,
+            stdout = emptyList(),
+            stderr = emptyList()
+        )
+        assertFalse(timedOut.ok)
+        assertTrue(timedOut.error!!.contains("timed out"))
+    }
+
+    @Test
+    fun withTimeout_wrapsCommandSafely() {
+        val inner = ActiveDataSim.buildSwitchCommand("/data/app/a'b/base.apk", 1)
+        val wrapped = ActiveDataSim.withTimeout(inner, 15)
+        assertTrue(wrapped.contains("timeout 15 sh -c"))
+        assertTrue(wrapped.contains(inner))
+    }
 }

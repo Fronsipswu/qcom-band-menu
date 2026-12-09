@@ -56,4 +56,23 @@ class UimCardStatusTest {
         assertEquals(SimSlotStatus.UNKNOWN, emptySlots.statusOf(1))
         assertEquals(SimSlotStatus.UNKNOWN, emptySlots.statusOf(2))
     }
+
+    @Test
+    fun pinLockedCardIsUnknownNotDisabledAndInvalidSimReturnsUnknown() {
+        // Card present, USIM app in state 2 (PIN1_OR_UPIN_REQ), no active secondary session.
+        val s = decodeCardStatus(frame("0000ffffffffffff" + sim1 +
+            "0100000000010202000b00000ca0000000871002ffffffff8900000000000000"))!!
+        assertEquals(SimSlotStatus.ACTIVE, s.statusOf(1))
+        assertEquals(SimSlotStatus.UNKNOWN, s.statusOf(2))
+        assertEquals(SimSlotStatus.UNKNOWN, s.statusOf(0))
+        assertEquals(SimSlotStatus.UNKNOWN, s.statusOf(3))
+    }
+
+    @Test
+    fun trailingReservedBytesInTlv10AreTolerated() {
+        val s = decodeCardStatus(frame("0000ffff0001ffff" + sim1 +
+            "0100000000010207020b00000ca0000000871002ffffffff890003030a01030a" + "deadbeef"))!!
+        assertEquals(SimSlotStatus.ACTIVE, s.statusOf(1))
+        assertEquals(SimSlotStatus.ACTIVE, s.statusOf(2))
+    }
 }

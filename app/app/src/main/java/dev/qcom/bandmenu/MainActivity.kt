@@ -1294,10 +1294,12 @@ class MainActivity : ComponentActivity() {
                                     }
 
                                     if (powerChanges.isNotEmpty()) {
+                                        val succeededPowerChanges = mutableListOf<Pair<Int, Boolean>>()
                                         for ((targetSlot, enable) in powerChanges) {
                                             val res = ActiveDataSim.setSimEnabled(applicationContext, targetSlot, enable)
                                             if (res.ok) {
                                                 anyPowerSucceeded = true
+                                                succeededPowerChanges += targetSlot to enable
                                                 if (enable) {
                                                     anyEnabled = true
                                                     updatedPoweredOff.remove(targetSlot)
@@ -1311,16 +1313,35 @@ class MainActivity : ComponentActivity() {
                                         if (anyPowerSucceeded) {
                                             // Poll UIM card status until toggled SIMs settle (enabling takes longer).
                                             val maxAttempts = if (anyEnabled) 25 else 15
+                                            var allSettled = false
                                             for (attempt in 1..maxAttempts) {
                                                 delay(300)
                                                 val statuses = daemonHolder.networkMonitor.simStatuses()
                                                 settledStatuses = statuses
-                                                val allSettled = powerChanges.all { (targetSlot, enable) ->
+                                                allSettled = succeededPowerChanges.all { (targetSlot, enable) ->
                                                     val st = statuses.getOrElse(targetSlot) { SimSlotStatus.UNKNOWN }
                                                     if (enable) st == SimSlotStatus.ACTIVE
                                                     else st == SimSlotStatus.DISABLED || st == SimSlotStatus.NO_SIM
                                                 }
                                                 if (allSettled) break
+                                            }
+                                            if (!allSettled) {
+                                                val finalStatuses = settledStatuses
+                                                for ((targetSlot, enable) in succeededPowerChanges) {
+                                                    val st = finalStatuses?.getOrElse(targetSlot) { SimSlotStatus.UNKNOWN }
+                                                        ?: SimSlotStatus.UNKNOWN
+                                                    val settled = if (enable) st == SimSlotStatus.ACTIVE
+                                                        else st == SimSlotStatus.DISABLED || st == SimSlotStatus.NO_SIM
+                                                    if (!settled && st != SimSlotStatus.UNKNOWN) {
+                                                        AppLog.w(TAG, "Apply: SIM ${targetSlot + 1} did not settle (enable=$enable, status=$st)")
+                                                        powerErrors += "SIM ${targetSlot + 1}: did not ${if (enable) "enable" else "disable"} ($st)"
+                                                        if (enable && st == SimSlotStatus.NO_SIM) {
+                                                            updatedPoweredOff.add(targetSlot)
+                                                        } else if (!enable && st == SimSlotStatus.ACTIVE) {
+                                                            updatedPoweredOff.remove(targetSlot)
+                                                        }
+                                                    }
+                                                }
                                             }
                                             settledStatuses?.forEachIndexed { idx, st ->
                                                 if (st == SimSlotStatus.ACTIVE || st == SimSlotStatus.DISABLED) {

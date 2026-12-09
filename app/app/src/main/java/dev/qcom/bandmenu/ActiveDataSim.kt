@@ -14,6 +14,8 @@ import com.topjohnwu.superuser.Shell
 object ActiveDataSim {
 
     private const val TAG = "QcomBand"
+    private const val HELPER_TIMEOUT_SEC = 15
+    private const val EXIT_TIMEOUT = 124
 
     /** Broadcast sent by Android when the default data subscription changes. */
     const val ACTION_DEFAULT_DATA_SUBSCRIPTION_CHANGED =
@@ -31,6 +33,8 @@ object ActiveDataSim {
         if (subId == SubscriptionManager.INVALID_SUBSCRIPTION_ID) return null
         val slot = SubscriptionManager.getSlotIndex(subId)
         if (slot in 0..1) slot else null
+    }.onFailure {
+        AppLog.w(TAG, "ActiveDataSim: readActiveDataSlot failed", it)
     }.getOrNull()
 
     /** Builds the root shell command that runs [DataSimHelper] for [targetSlot]. */
@@ -48,6 +52,12 @@ object ActiveDataSim {
         return "CLASSPATH=$escapedApk /system/bin/app_process /system/bin ${DataSimHelper::class.java.name} ${DataSimHelper.POWER_CMD} $targetSlot $state"
     }
 
+    /** Wraps a shell command with `timeout` when available so a wedged binder call cannot hang modemLock forever. */
+    internal fun withTimeout(cmd: String, seconds: Int = HELPER_TIMEOUT_SEC): String {
+        val quoted = QbmStorage.shellQuote(cmd)
+        return "if command -v timeout >/dev/null 2>&1; then timeout $seconds sh -c $quoted; else $cmd; fi"
+    }
+
     /** Parses the exit code and output streams of [DataSimHelper]. */
     internal fun parseHelperOutput(
         exitCode: Int,
@@ -57,7 +67,7 @@ object ActiveDataSim {
         val combined = stdout + stderr
         val okLine = combined.lastOrNull { it.startsWith(DataSimHelper.OK_PREFIX) }
         if (exitCode == 0 && okLine != null) {
-            val subId = okLine.removePrefix(DataSimHelper.OK_PREFIX).trim().toIntOrNull()
+            val subId = okLine.removePrefix(DataSimHelper.OK_PREFIX).trim().toIntOrNull()?.takeIf { it >= 0 }
             return SwitchResult(ok = true, subId = subId)
         }
         val errLine = combined.lastOrNull { it.startsWith(DataSimHelper.ERR_PREFIX) }
@@ -65,6 +75,9 @@ object ActiveDataSim {
             val msg = errLine.removePrefix(DataSimHelper.ERR_PREFIX).trim()
                 .ifEmpty { "exit code $exitCode" }
             return SwitchResult(ok = false, error = msg)
+        }
+        if (exitCode == EXIT_TIMEOUT) {
+            return SwitchResult(ok = false, error = "timed out after ${HELPER_TIMEOUT_SEC}s")
         }
         val fallback = combined.map { it.trim() }.lastOrNull { it.isNotEmpty() }
             ?: "exit code $exitCode"
@@ -80,11 +93,16 @@ object ActiveDataSim {
         if (apkPath.isNullOrBlank()) {
             return SwitchResult(ok = false, error = "APK path unavailable")
         }
-        val cmd = buildSwitchCommand(apkPath, targetSlot)
+        val cmd = withTimeout(buildSwitchCommand(apkPath, targetSlot))
         AppLog.i(TAG, "ActiveDataSim: switching default data to SIM ${targetSlot + 1}")
         val stdout = mutableListOf<String>()
         val stderr = mutableListOf<String>()
         val res = Shell.cmd(cmd).to(stdout, stderr).exec()
+        (stdout + stderr).forEach { line ->
+            if (line.startsWith(DataSimHelper.LOG_PREFIX)) {
+                AppLog.d(TAG, "ActiveDataSim: ${line.removePrefix(DataSimHelper.LOG_PREFIX)}")
+            }
+        }
         val parsed = parseHelperOutput(res.code, stdout, stderr)
         if (parsed.ok) {
             AppLog.i(TAG, "ActiveDataSim: switched to SIM ${targetSlot + 1} (subId=${parsed.subId})")
@@ -103,7 +121,7 @@ object ActiveDataSim {
         if (apkPath.isNullOrBlank()) {
             return SwitchResult(ok = false, error = "APK path unavailable")
         }
-        val cmd = buildPowerCommand(apkPath, targetSlot, enabled)
+        val cmd = withTimeout(buildPowerCommand(apkPath, targetSlot, enabled))
         val action = if (enabled) "enabling" else "disabling"
         AppLog.i(TAG, "ActiveDataSim: $action SIM ${targetSlot + 1}")
         val stdout = mutableListOf<String>()
